@@ -33,6 +33,26 @@ use Psr\Http\Message\ServerRequestInterface;
 final class ServerFactory
 {
     /**
+     * Replacement services for tests (OAuthTestTrait::oauthReplaceServices()).
+     *
+     * @var array{clock?: \Psr\Clock\ClockInterface, transport?: \CakeDC\OAuth\Server\Client\Cimd\HttpTransportInterface, dns?: \CakeDC\OAuth\Server\Client\Cimd\DnsResolverInterface}
+     */
+    private static array $replacements = [];
+
+    /**
+     * Replaces the clock, the metadata transport and the DNS resolver of the servers built from now on; an empty
+     * array restores the real ones.
+     *
+     * @internal Used by OAuthTestTrait::oauthReplaceServices().
+     * @param array{clock?: \Psr\Clock\ClockInterface, transport?: \CakeDC\OAuth\Server\Client\Cimd\HttpTransportInterface, dns?: \CakeDC\OAuth\Server\Client\Cimd\DnsResolverInterface} $services
+     * @return void
+     */
+    public static function replaceServices(array $services): void
+    {
+        self::$replacements = $services;
+    }
+
+    /**
      * @param \CakeDC\OAuthServer\Config\PluginConfig $config Configuration.
      */
     public function __construct(private readonly PluginConfig $config)
@@ -52,7 +72,7 @@ final class ServerFactory
         $this->config->validatePluginSettings();
         $users = $this->userProvider();
         $login = $this->config->login();
-        $services = $this->config->services();
+        $services = self::$replacements;
         $cache = $this->config->rateLimitCache();
         $clock = $services['clock'] ?? null;
         $transport = $services['transport'] ?? null;

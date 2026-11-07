@@ -6,12 +6,17 @@ namespace CakeDC\OAuthServer\TestSuite;
 use ArrayAccess;
 use Authentication\IdentityInterface;
 use Cake\Datasource\EntityInterface;
+use CakeDC\OAuth\Server\Client\Cimd\DnsResolverInterface;
+use CakeDC\OAuth\Server\Client\Cimd\HttpTransportInterface;
 use CakeDC\OAuth\Server\Exception\OAuthException;
 use CakeDC\OAuthServer\Config\PluginConfig;
 use CakeDC\OAuthServer\Identity\OrmUserProvider;
+use CakeDC\OAuthServer\OAuthServer;
 use CakeDC\OAuthServer\Server\ServerFactory;
 use InvalidArgumentException;
 use LogicException;
+use PHPUnit\Framework\Attributes\After;
+use Psr\Clock\ClockInterface;
 use SensitiveParameter;
 
 /**
@@ -121,5 +126,39 @@ trait OAuthTestTrait
         $this->withOAuthToken($token);
 
         return $token;
+    }
+
+    /**
+     * Replaces the clock, the metadata document transport or the DNS resolver of the OAuth server for the rest of
+     * the test, for example to freeze time or to serve a client metadata document without the network. The
+     * server is rebuilt on its next use, and the real services come back after the test.
+     *
+     * @param \Psr\Clock\ClockInterface|null $clock The clock.
+     * @param \CakeDC\OAuth\Server\Client\Cimd\HttpTransportInterface|null $transport Fetches metadata documents.
+     * @param \CakeDC\OAuth\Server\Client\Cimd\DnsResolverInterface|null $dns Resolves their hosts.
+     * @return void
+     */
+    protected function oauthReplaceServices(
+        ?ClockInterface $clock = null,
+        ?HttpTransportInterface $transport = null,
+        ?DnsResolverInterface $dns = null,
+    ): void {
+        ServerFactory::replaceServices(array_filter(
+            ['clock' => $clock, 'transport' => $transport, 'dns' => $dns],
+            fn(?object $service): bool => $service !== null,
+        ));
+        OAuthServer::reset();
+    }
+
+    /**
+     * Brings the real services back after each test.
+     *
+     * @return void
+     */
+    #[After]
+    protected function oauthRestoreServices(): void
+    {
+        ServerFactory::replaceServices([]);
+        OAuthServer::reset();
     }
 }

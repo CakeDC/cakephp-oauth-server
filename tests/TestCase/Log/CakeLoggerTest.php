@@ -9,6 +9,7 @@ use Cake\Log\Log;
 use Cake\TestSuite\TestCase;
 use CakeDC\OAuthServer\Log\CakeLogger;
 use CakeDC\OAuthServer\OAuthServerPlugin;
+use CakeDC\OAuthServer\Test\Support\UnbuildableLog;
 use Psr\Log\InvalidArgumentException;
 use RuntimeException;
 use stdClass;
@@ -106,6 +107,38 @@ class CakeLoggerTest extends TestCase
         (new OAuthServerPlugin())->bootstrap($this->createStub(PluginApplicationInterface::class));
 
         $this->assertSame(ArrayLog::class, Log::getConfig('oauth')['className']);
+    }
+
+    /**
+     * Engines are built lazily by CakePHP; the plugin reads their scopes from the configuration instead of
+     * building them, so an engine that cannot be built yet does not fail the bootstrap.
+     */
+    public function testPluginDoesNotBuildTheConfiguredEngines(): void
+    {
+        Log::setConfig('oauth_test', ['className' => UnbuildableLog::class, 'scopes' => ['oauth']]);
+
+        (new OAuthServerPlugin())->bootstrap($this->createStub(PluginApplicationInterface::class));
+
+        $this->assertNull(Log::getConfig('oauth'));
+    }
+
+    public function testAnEngineWithoutScopesUsesTheDefaultOfItsClass(): void
+    {
+        // BaseLog's default is the catch-all, [].
+        Log::setConfig('oauth_test', ['className' => UnbuildableLog::class]);
+
+        (new OAuthServerPlugin())->bootstrap($this->createStub(PluginApplicationInterface::class));
+
+        $this->assertNull(Log::getConfig('oauth'));
+    }
+
+    public function testAnEngineGivenAsAnInstanceIsAskedDirectly(): void
+    {
+        Log::setConfig('oauth_test', new ArrayLog(['scopes' => ['oauth']]));
+
+        (new OAuthServerPlugin())->bootstrap($this->createStub(PluginApplicationInterface::class));
+
+        $this->assertNull(Log::getConfig('oauth'));
     }
 
     public function testACatchAllEngineAlreadyReceivesTheScope(): void

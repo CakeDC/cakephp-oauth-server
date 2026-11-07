@@ -9,7 +9,7 @@ use CakeDC\OAuthServer\Test\Support\CheckApp\CheckApplication;
 use Psr\Http\Message\ServerRequestInterface;
 
 /**
- * An application for `oauth check` whose Token authenticator reads another header than Authorization.
+ * An application for `oauth check` whose Token authenticator still sets the `header` option that 1.0.0 removed.
  */
 class Application extends CheckApplication
 {

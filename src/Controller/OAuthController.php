@@ -11,8 +11,10 @@ use Cake\Http\StreamFactory;
 use Cake\Routing\Router;
 use CakeDC\OAuth\Server\AuthorizationServer;
 use CakeDC\OAuth\Server\Http\HttpResponder;
+use CakeDC\OAuthServer\Config\PluginConfig;
 use CakeDC\OAuthServer\Log\CakeLogger;
-use CakeDC\OAuthServer\OAuthServer;
+use CakeDC\OAuthServer\Server\ServerFactory;
+use CakeDC\OAuthServer\View\PageCsp;
 use Closure;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Server\RequestHandlerInterface;
@@ -23,6 +25,9 @@ use Throwable;
  *
  * The controller extends Cake's base controller, never the host's, so the host's components and
  * middleware-like hooks cannot change how the endpoints behave.
+ *
+ * @internal The plugin's routes reach it; not part of the public API. Change the pages through their templates,
+ *   layouts and translations, and the endpoints through the `OAuthServer` configuration and events.
  */
 class OAuthController extends Controller
 {
@@ -147,7 +152,7 @@ class OAuthController extends Controller
             $authorization->skipAuthorization();
         }
         try {
-            $server = OAuthServer::forRequest($this->request);
+            $server = (new ServerFactory(PluginConfig::fromConfigure()))->create($this->request);
         } catch (Throwable $e) {
             return $this->unavailable($e);
         }
@@ -210,7 +215,7 @@ class OAuthController extends Controller
         if (!$response->hasHeader('Content-Security-Policy')) {
             return $response;
         }
-        $csp = OAuthServer::pageCsp($connections);
+        $csp = PageCsp::forPage($connections);
 
         return $csp === null ? $response : $response->withHeader('Content-Security-Policy', $csp);
     }

@@ -33,8 +33,8 @@ final class UsersIntegration
      * OAuth endpoints.
      *
      * The authenticator validates against `OAuthServer.users.resource` when set, otherwise against the
-     * server's default resource, and only below `OAuthServer.users.paths` or `OAuthServer.tokenPaths` when
-     * set, otherwise below the path of that resource.
+     * server's default resource, and only below the paths `OAuthServer.tokenPaths` gives that resource,
+     * otherwise below its path.
      *
      * It never throws: the authenticator is registered whatever the configuration says, and resolves it on the
      * first bearer token of this server. An invalid `users` or `tokenPaths` setting keeps the server from being
@@ -69,7 +69,7 @@ final class UsersIntegration
     }
 
     /**
-     * The `resource` and `paths` of the integration's Token authenticator; none of them when the settings cannot
+     * The `resource` of the integration's Token authenticator; none when the settings cannot
      * be read (the server cannot be built then, so the authenticator refuses every token of this server).
      *
      * @return array<string, mixed>
@@ -82,10 +82,6 @@ final class UsersIntegration
             $resource = $config->usersResource();
             if ($resource !== null) {
                 $settings['resource'] = $resource;
-            }
-            $paths = $config->usersPaths();
-            if ($paths !== null) {
-                $settings['paths'] = $paths;
             }
 
             return $settings;

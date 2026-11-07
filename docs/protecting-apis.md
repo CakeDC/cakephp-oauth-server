@@ -40,20 +40,24 @@ Options of `CakeDC\OAuthServer\Authenticator\TokenAuthenticator`:
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `resource` | `null` | The resource identifier the token must be issued for. `null` is the server's default resource. It must be declared in `OAuthServer.resources` (in any spelling); otherwise every token of this server is refused with 401 |
-| `paths` | the path of the resource identifier | Path prefixes where the authenticator authenticates, for example `['/api']`. Matched on segment boundaries (`/api` covers `/api` and `/api/x`, not `/apix`), base directory included, after the router's normalisation (a path with `%2F`, `//` or `.` / `..` segments matches nothing). Both the request path and the static part of the template of the route that matched it must be within them ([where a token works](#where-a-token-works)). A resource at the host root (`https://example.com`) needs `paths` set explicitly (`['/']` covers every route); otherwise, and for an invalid list, every token of this server is refused with 401 |
-| `header` | `Authorization` | The request header that carries the bearer token |
+| `resource` | `null` | The resource identifier the token must be issued for, or a list of them. `null` is the server's default resource. Each must be declared in `OAuthServer.resources` (in any spelling); otherwise every token of this server is refused with 401. With a list, a request is checked against the resources whose token paths cover it, the token's own resource first |
 | `resourceMetadataUrl` | `null` | URL of the protected resource metadata document (RFC 9728) that your endpoint serves. When set, it is added to the 401 challenge as `resource_metadata` |
 | `skipTwoFactorVerify` | `true` | For `cakedc/users`: a token is not asked for a second factor |
 
 With `CakeDC/Users` loaded, the plugin registers the authenticator itself under the name
 `OAuthServerToken`; see [cakedc-users](cakedc-users.md).
 
+Where the authenticator accepts a resource's tokens comes from `OAuthServer.tokenPaths`
+([configuration](configuration.md#tokenpaths)), by default the path of the resource identifier. It is one
+setting for the authenticators and for `OAuthServer::csrfSkip()`, so they always agree. Bearer tokens are read
+from the `Authorization` header only (RFC 6750). An authenticator that still sets the `paths` or `header` option
+of 1.0.0-beta1 refuses every token of this server, with a message that names the replacement.
+
 Building the authenticator reads no configuration, so a wrong option or a broken `OAuthServer` configuration
-cannot break the pages of your application, the login included. The resource, the paths and the server are
+cannot break the pages of your application, the login included. The resources, the paths and the server are
 resolved on the first request that carries a bearer token with this server's prefix. When that fails (an
-undeclared `resource`, a root resource without `paths`, an invalid `paths` list, a configuration the server
-cannot be built from) the request gets the 401 challenge with `The access token cannot be validated.`, it is
+undeclared `resource`, a root resource without token paths, an invalid `OAuthServer.tokenPaths`, a removed
+option, a configuration the server cannot be built from) the request gets the 401 challenge with `The access token cannot be validated.`, it is
 never handed to the next authenticator, and the reason goes to the `oauth` log. `bin/cake oauth check` reports
 the same problem on its `Authenticators` line; run it after every change.
 
@@ -74,8 +78,10 @@ authenticator comes before the Token authenticator.
 ## Where a token works
 
 A token is for one resource, and that resource lives at its URL (RFC 8707). The authenticator therefore
-authenticates only on the routes of that resource, which it tells by two checks against its `paths` (by
-default the path of the `resource`):
+authenticates only on the routes of that resource, which it tells by two checks against its token paths
+(`OAuthServer.tokenPaths`, by default the path of the `resource`), matched on segment boundaries (`/api` covers
+`/api` and `/api/x`, not `/apix`), base directory included, after the router's normalisation (a path with `%2F`,
+`//` or `.` / `..` segments matches nothing):
 
 - the request path, base directory included, is within the paths;
 - the route that matched the request is within them too: the static part of its template (everything
@@ -98,26 +104,32 @@ So a token for `https://example.com/api` can act as the person on a route whose 
   (`/api-{version}`) counts only up to the last complete segment.
 - Everything you connect below the resource's path is part of the resource: a session page at
   `/api/account/delete` accepts the token. Keep session pages out of your resources' paths.
-- `paths` set to `['/']` accepts the token on every route of the application, session pages included.
+- Token paths set to `['/']` accept the token on every route of the application, session pages included.
   Only the consent and connections pages still refuse it as a login.
 - Load `RoutingMiddleware` before `AuthenticationMiddleware`, as the CakePHP application skeleton does.
   Before routing there is no matched route, and every one of this server's tokens is refused with 401.
 
 Inside its routes the token proves who the caller is and which scopes were granted, nothing more: your
 actions still check `OAuthServer::token($request)->hasScope(...)`. `OAuthServer::csrfSkip()` decides where a
-request is on the routes of a resource by the same two checks (see [installation](installation.md#csrf)); keep
-both lists consistent when you set custom `paths` by passing the same list to
-`OAuthServer::csrfSkip($request, $paths)` or by setting `OAuthServer.tokenPaths`.
+request is on the routes of a resource by the same two checks and the same setting (see
+[installation](installation.md#csrf)).
 
-Use one Token authenticator per authentication service. A token carrying this server's prefix but issued
-for a different resource than the authenticator's `resource` is challenged with 401.
+Use one Token authenticator per authentication service; give it a list of resources when it protects several.
+A token carrying this server's prefix but issued for a resource that does not cover the route is challenged with
+401.
+
+The server's own endpoints (the metadata document, `token`, `register`, `revoke` and `introspect`) are left to
+the server: the authenticator does not challenge a bearer token there, so a client whose HTTP layer adds its
+token to every request gets the answer the RFCs define. The consent and connections pages are session pages and
+stay outside every token's paths.
 
 ## Why it only challenges its own tokens
 
 `cakephp/authentication` asks every stateless authenticator for its challenge when authentication fails,
 before it tries the next one. So that it cannot block other schemes, this authenticator answers 401 only
 for a request that carries a bearer token with this server's prefix (`<tokenPrefix>_at_...` or
-`<tokenPrefix>_pat_...`). A request with no `Authorization` header, with another scheme (Basic, a JWT) or with
+`<tokenPrefix>_pat_...`). A refresh token of this server (`<tokenPrefix>_rt_...`) sent as a bearer token is
+refused with 401 too (`A refresh token is not an access token.`), without being looked up. A request with no `Authorization` header, with another scheme (Basic, a JWT) or with
 a token of another system passes on to the next authenticator.
 
 That means anonymous requests are not challenged by this authenticator. If you want a 401 for requests with

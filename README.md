@@ -30,12 +30,10 @@ through.
 
 ## Five minute start
 
-1. Install the plugin and the core. Both are betas: Composer reads stability flags only from your application's
-   `composer.json`, so name both (or set `"minimum-stability": "beta"` with `"prefer-stable": true`, see
-   [installation](docs/installation.md#composer)).
+1. Install the plugin. Composer installs the core with it.
 
    ```bash
-   composer require cakedc/cakephp-oauth-server:^1.0@beta cakedc/oauth-server:^1.0@beta
+   composer require cakedc/cakephp-oauth-server
    ```
 
 2. Load it in `src/Application.php`.

@@ -218,7 +218,6 @@ class UsersIntegrationTest extends TestCase
         // The token authenticator covers every route, so the token validates on the consent and connections
         // pages: only the pages themselves stand between it and a browser login.
         $authenticator = Configure::read('Auth.Authenticators.OAuthServerToken');
-        Configure::write('Auth.Authenticators.OAuthServerToken.paths', ['/']);
         Configure::write('OAuthServer.tokenPaths', ['/']);
         OAuthServer::reset();
         try {
@@ -471,24 +470,25 @@ class UsersIntegrationTest extends TestCase
         $this->assertResponseCode(401);
     }
 
-    public function testTheAuthenticatorGetsThePathsOfTheUsersResourceOrTheConfiguredOnes(): void
+    /**
+     * The integration's authenticator takes its paths from OAuthServer.tokenPaths, like csrfSkip(), and can protect
+     * several resources.
+     */
+    public function testTheAuthenticatorReadsTheTokenPathsAndTheUsersResources(): void
     {
         $authenticator = Configure::read('Auth.Authenticators.OAuthServerToken');
         $original = Configure::read('OAuthServer');
         try {
-            // Not set: the authenticator derives /api from its resource.
             $this->assertArrayNotHasKey('paths', $authenticator);
 
             Configure::delete('Auth.Authenticators.OAuthServerToken');
-            Configure::write('OAuthServer.users.paths', ['/api', '/rest/']);
+            Configure::write('OAuthServer.users.resource', ['http://localhost/api', 'http://localhost/mcp']);
             UsersIntegration::apply();
-            $this->assertSame(['/api', '/rest'], Configure::read('Auth.Authenticators.OAuthServerToken.paths'));
-
-            Configure::delete('Auth.Authenticators.OAuthServerToken');
-            Configure::delete('OAuthServer.users.paths');
-            Configure::write('OAuthServer.tokenPaths', ['/']);
-            UsersIntegration::apply();
-            $this->assertSame(['/'], Configure::read('Auth.Authenticators.OAuthServerToken.paths'));
+            $this->assertSame(
+                ['http://localhost/api', 'http://localhost/mcp'],
+                Configure::read('Auth.Authenticators.OAuthServerToken.resource'),
+            );
+            $this->assertNull(Configure::read('Auth.Authenticators.OAuthServerToken.paths'));
         } finally {
             Configure::write('OAuthServer', $original);
             Configure::write('Auth.Authenticators.OAuthServerToken', $authenticator);
@@ -552,7 +552,7 @@ class UsersIntegrationTest extends TestCase
     {
         $this->exec('oauth check');
 
-        $this->assertOutputContains('[PASS] Users integration: the Token authenticator validates http://localhost/api below the path of its resource');
+        $this->assertOutputContains('[PASS] Users integration: the Token authenticator validates http://localhost/api below /api');
     }
 
     public function testCheckFailsWhenTheSessionAuthenticatorComesFirst(): void
@@ -602,13 +602,13 @@ class UsersIntegrationTest extends TestCase
 
             $this->exec('oauth check');
             $this->assertOutputContains('[FAIL] Users integration');
-            $this->assertOutputContains('OAuthServer.users.paths');
+            $this->assertOutputContains('OAuthServer.tokenPaths');
 
             // An explicit choice is accepted.
             Configure::delete('Auth.Authenticators.OAuthServerToken');
-            Configure::write('OAuthServer.users.paths', ['/']);
+            Configure::write('OAuthServer.tokenPaths', ['/']);
+            OAuthServer::reset();
             (new OAuthServerPlugin())->bootstrap($app);
-            $this->assertSame(['/'], Configure::read('Auth.Authenticators.OAuthServerToken.paths'));
             $this->configRequest(['headers' => ['Authorization' => 'Bearer ' . $token]]);
             $this->get('/api/me');
             $this->assertResponseOk();

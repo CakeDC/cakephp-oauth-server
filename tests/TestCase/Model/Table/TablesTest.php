@@ -190,4 +190,17 @@ class TablesTest extends TestCase
             $this->assertStringNotContainsString('stored-hash', (string)json_encode($entity), $alias);
         }
     }
+
+    /**
+     * The rotation seal holds encrypted token values: never serialized either.
+     */
+    public function testTheRotationSealIsHidden(): void
+    {
+        $entity = $this->getTableLocator()->get('CakeDC/OAuthServer.OauthTokens')->newEmptyEntity();
+        $entity->set('rotation_seal', 'sealed-pair');
+        $entity->set('name', 'visible');
+
+        $this->assertArrayNotHasKey('rotation_seal', $entity->toArray());
+        $this->assertStringNotContainsString('sealed-pair', (string)json_encode($entity));
+    }
 }

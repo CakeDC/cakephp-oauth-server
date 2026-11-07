@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace CakeDC\OAuthServer;
 
 use Cake\Console\CommandCollection;
+use Cake\Core\App;
 use Cake\Core\BasePlugin;
 use Cake\Core\ContainerInterface;
 use Cake\Core\Plugin;
@@ -22,6 +23,7 @@ use CakeDC\OAuthServer\Command\OAuthTokenRevokeCommand;
 use CakeDC\OAuthServer\Config\PluginConfig;
 use CakeDC\OAuthServer\I18n\PluginMessagesLoader;
 use CakeDC\OAuthServer\Integration\UsersIntegration;
+use ReflectionClass;
 
 /**
  * An OAuth 2.1 authorization server for CakePHP applications.
@@ -47,6 +49,9 @@ class OAuthServerPlugin extends BasePlugin
      * or `oauth` is taken. The skeleton's debug and error engines have no scopes, so they do not receive
      * scoped messages.
      *
+     * The scopes are read from each engine's configuration, without building it: CakePHP builds engines on
+     * their first message, and one that depends on something the application configures later must not fail here.
+     *
      * @return void
      */
     private function registerLogEngine(): void
@@ -55,8 +60,8 @@ class OAuthServerPlugin extends BasePlugin
             return;
         }
         foreach (Log::configured() as $name) {
-            $engine = Log::engine($name);
-            $scopes = $engine instanceof BaseLog ? $engine->scopes() : null;
+            $config = Log::getConfig($name);
+            $scopes = is_array($config) ? self::configuredScopes($config) : null;
             // An empty list is the catch-all (BaseLog default): it receives every scope.
             if ($scopes === [] || is_array($scopes) && in_array('oauth', $scopes, true)) {
                 return;
@@ -71,6 +76,38 @@ class OAuthServerPlugin extends BasePlugin
     }
 
     /**
+     * The scopes an engine receives according to its configuration: the configured `scopes`, else the default of
+     * its class; the engine's own answer when the configuration holds a built engine. Null for no scoped messages
+     * or an engine whose scopes cannot be told without building it.
+     *
+     * @param array<string, mixed> $config The engine's configuration, as Log::getConfig() returns it.
+     * @return list<string>|null
+     */
+    private static function configuredScopes(array $config): ?array
+    {
+        $class = $config['className'] ?? null;
+        if (is_object($class)) {
+            $scopes = $class instanceof BaseLog ? $class->scopes() : null;
+
+            return is_array($scopes) ? array_values(array_map('strval', $scopes)) : null;
+        }
+        if (!array_key_exists('scopes', $config)) {
+            $resolved = is_string($class) ? App::className($class, 'Log/Engine', 'Log') : null;
+            if ($resolved === null || !is_a($resolved, BaseLog::class, true)) {
+                return null;
+            }
+            $defaults = (new ReflectionClass($resolved))->getDefaultProperties()['_defaultConfig'] ?? [];
+            $config['scopes'] = is_array($defaults) ? $defaults['scopes'] ?? [] : [];
+        }
+        $scopes = $config['scopes'];
+        if ($scopes === null || $scopes === false) {
+            return null;
+        }
+
+        return array_values(array_map('strval', (array)$scopes));
+    }
+
+    /**
      * Makes the server available to type-hinted controller actions and commands.
      *
      * @param \Cake\Core\ContainerInterface $container The container.
@@ -82,7 +119,8 @@ class OAuthServerPlugin extends BasePlugin
     }
 
     /**
-     * Connects the metadata document and the endpoints.
+     * Connects the metadata document and the endpoints, named `oauth.metadata`, `oauth.authorize`, `oauth.token`,
+     * `oauth.register`, `oauth.revoke`, `oauth.introspect` and `oauth.connections`.
      *
      * Never throws, on the web or the command line: with an invalid configuration the routes are connected where
      * the settings that can still be read put them (see PluginConfig::lenientRouting()), the endpoints answer 503
@@ -96,9 +134,13 @@ class OAuthServerPlugin extends BasePlugin
     {
         $routing = PluginConfig::fromConfigure()->lenientRouting();
         $defaults = ['plugin' => 'CakeDC/OAuthServer', 'controller' => 'OAuth'];
-        $routes->connect($routing['metadata'], $defaults + ['action' => 'metadata']);
+        $routes->connect($routing['metadata'], $defaults + ['action' => 'metadata'], ['_name' => 'oauth.metadata']);
         foreach (['authorize', 'token', 'register', 'revoke', 'introspect', 'connections'] as $action) {
-            $routes->connect($routing['prefix'] . '/' . $action, $defaults + ['action' => $action]);
+            $routes->connect(
+                $routing['prefix'] . '/' . $action,
+                $defaults + ['action' => $action],
+                ['_name' => 'oauth.' . $action],
+            );
         }
     }
 

@@ -22,7 +22,7 @@ and never relaxes what it enforces. This page lists what the plugin adds and wha
   `oauth check` fails on any other order ([protecting-apis](protecting-apis.md#authenticator-order)).
 - **A token works only on the routes of its resource.** The Token authenticator authenticates a token only
   when both the request path and the static part of the template of the route that matched it are below
-  the path of the resource it was issued for (`/api` for `https://example.com/api`, or its `paths` option);
+  the path of the resource it was issued for (`/api` for `https://example.com/api`, or what `OAuthServer.tokenPaths` gives it);
   anywhere else a request carrying this server's token is refused with 401, and `OAuthServer::csrfSkip()`
   skips CSRF on a resource's routes only by the same rule. A consented token therefore cannot act as the person
   on a session page whose route is not connected below the resource's path, including routes that start with
@@ -97,8 +97,8 @@ Events (the audit trail) are described in [events](events.md).
   resource; grant it only to resource servers you trust.
 - **Check scopes on your routes.** Without `users.resource` the authenticator accepts default-resource
   tokens on the routes below the default resource's path; check `OAuthServer::token($request)->hasScope()`
-  where it matters. Keep session pages out of your resources' paths. Think twice before setting `paths` or
-  `tokenPaths` to `['/']`: it makes tokens work on every route.
+  where it matters. Keep session pages out of your resources' paths. Think twice before setting `tokenPaths` to
+  `['/']`: it makes tokens work on every route.
 - **Do not run the endpoints inside a request-wide transaction** ([deployment](deployment.md#database)).
 - **Listeners must not throw** ([events](events.md#rules-for-listeners)).
 

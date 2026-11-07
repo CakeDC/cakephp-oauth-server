@@ -5,8 +5,11 @@ resource server and this plugin is the authorization server. The core's [mcp](ht
 page has the complete picture, with a full example for the official MCP PHP SDK (`mcp/sdk`); this page
 shows how the pieces map to CakePHP.
 
-`cakedc/cakephp-mcp` is the CakePHP plugin for building MCP servers. Its `oauth` mode, which wires this
-plugin in for you, is planned for `cakedc/cakephp-mcp` 2.1. Until then, connect them by hand as below.
+`cakedc/cakephp-mcp` is the CakePHP plugin for building MCP servers. From 2.0.0 its `oauth` mode
+(`Mcp.auth.mode`) wires this plugin in for you: it serves the protected resource metadata, validates the tokens
+of this server for the MCP endpoint and hands your tools the person who signed in. Follow its
+[OAuth guide](https://github.com/CakeDC/cakephp-mcp/blob/2.next-cake5/docs/oauth.md) when you build your server
+with it. The steps below connect any other MCP server built on `mcp/sdk` by hand.
 
 ## 1. Declare the endpoint as a resource
 
@@ -49,7 +52,7 @@ page, so write it as a sentence about their data ("Read your posts"). Check scop
 composer require mcp/sdk nyholm/psr7
 ```
 
-The bridge needs mcp/sdk 0.9 or newer (until 0.9 is released, its `dev-main`); with an older SDK
+The bridge needs mcp/sdk 0.9 or newer; with an older SDK
 `mcpTokenValidator()` throws a `LogicException` that names the minimum, instead of failing on every valid token.
 
 ```php

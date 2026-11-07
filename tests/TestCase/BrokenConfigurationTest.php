@@ -85,7 +85,7 @@ class BrokenConfigurationTest extends TestCase
             'a tokenPaths that is not a list' => ['tokenPaths'],
             'an unknown users key' => ['users'],
             'a users.resource that is not a string' => ['usersResource'],
-            'a services.clock that is not a clock' => ['servicesClock'],
+            'the removed services setting' => ['servicesClock'],
             'an unknown consent key' => ['consent'],
             'a csrfCookieName that is not a cookie name' => ['csrfCookieName'],
         ];
@@ -100,7 +100,7 @@ class BrokenConfigurationTest extends TestCase
             'tokenPaths' => Configure::write('OAuthServer.tokenPaths', 'api'),
             'users' => Configure::write('OAuthServer.users', ['typo' => true]),
             'usersResource' => Configure::write('OAuthServer.users', ['resource' => 5]),
-            'servicesClock' => Configure::write('OAuthServer.services', ['clock' => 'not a clock']),
+            'servicesClock' => Configure::write('OAuthServer.services', ['clock' => 'any']),
             'consent' => Configure::write('OAuthServer.consent', ['typo' => true]),
             'csrfCookieName' => Configure::write('OAuthServer.csrfCookieName', ['csrfToken']),
         };
@@ -219,7 +219,7 @@ class BrokenConfigurationTest extends TestCase
         $this->assertStringContainsString('error: The Token authenticator refused a bearer token', $this->logged());
         $this->assertStringContainsString(
             // Resolving the resource reads the resources and the issuer; the rest only breaks the server.
-            in_array($how, ['resource', 'issuer'], true)
+            in_array($how, ['resource', 'issuer', 'tokenPaths'], true)
                 ? 'its resource and paths cannot be resolved'
                 : 'the OAuth server cannot be built',
             $this->logged(),

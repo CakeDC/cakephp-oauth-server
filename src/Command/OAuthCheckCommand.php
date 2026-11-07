@@ -40,6 +40,7 @@ use CakeDC\OAuthServer\Config\PluginConfig;
 use CakeDC\OAuthServer\Identity\OrmUserProvider;
 use CakeDC\OAuthServer\Integration\UsersIntegration;
 use CakeDC\OAuthServer\Server\ServerFactory;
+use InvalidArgumentException;
 use ReflectionClass;
 use ReflectionProperty;
 use Throwable;
@@ -70,7 +71,7 @@ class OAuthCheckCommand extends Command
         'oauth_tokens' => [
             'id', 'token_hash', 'type', 'family_id', 'parent_id', 'oauth_client_id', 'subject', 'subject_type',
             'resource', 'scopes', 'name', 'expires_at', 'used_at', 'revoked_at', 'last_used_at', 'family_started_at',
-            'created', 'modified',
+            'rotation_seal', 'created', 'modified',
         ],
         'oauth_consents' => [
             'id', 'subject', 'oauth_client_id', 'resource', 'resource_hash', 'scopes', 'created', 'modified',
@@ -208,17 +209,16 @@ class OAuthCheckCommand extends Command
                 if (!Plugin::isLoaded('CakeDC/Users')) {
                     return ['pass', 'cakedc/users is not loaded'];
                 }
-                $paths = $config->effectiveUsersPaths();
-                if (is_string($paths)) {
-                    return ['fail', $paths];
+                $resources = $config->usersResource() ?? $config->defaultResourceIdentifier();
+                $parts = [];
+                try {
+                    foreach ((array)$resources as $resource) {
+                        $parts[] = sprintf('%s below %s', $resource, implode(', ', $config->pathsFor($resource)));
+                    }
+                } catch (InvalidArgumentException $e) {
+                    return ['fail', $e->getMessage()];
                 }
-                $paths = $config->usersPaths();
-                $resource = $config->usersResource();
-                $message = sprintf(
-                    'the Token authenticator validates %s below %s',
-                    $resource ?? 'the default resource',
-                    $paths === null ? 'the path of its resource' : implode(', ', $paths),
-                );
+                $message = 'the Token authenticator validates ' . implode('; ', $parts);
                 $oneTimeToken = UsersIntegration::oneTimeTokenWarning();
 
                 return $oneTimeToken === null ? ['pass', $message] : ['warn', $message . '; but ' . $oneTimeToken];
@@ -804,23 +804,6 @@ class OAuthCheckCommand extends Command
                     ];
                 }
                 $kinds[] = $kind;
-            }
-        }
-        foreach ($withTokens as [$path, , $tokenAuthenticators]) {
-            foreach ($tokenAuthenticators as $authenticator) {
-                $header = $authenticator->getConfig('header');
-                if ($header !== 'Authorization') {
-                    return [
-                        'warn',
-                        sprintf(
-                            'the Token authenticator at %s reads the %s header, but OAuthServer::csrfSkip() only '
-                            . 'looks at Authorization: a bearer token there is skipped by CSRF while this '
-                            . 'authenticator ignores it, and the session runs the request',
-                            $path,
-                            is_string($header) ? '"' . $header . '"' : 'a non-standard',
-                        ),
-                    ];
-                }
             }
         }
 

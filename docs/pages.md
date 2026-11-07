@@ -144,8 +144,8 @@ the layout's stylesheets, images and fonts of your own site load. It never touch
 `frame-ancestors`, `base-uri` or `X-Frame-Options`. So layout scripts do not run on these pages: design
 the layout to work without JavaScript.
 
-`OAuthServer::pageCsp(bool $connections = false)` returns the policy the controller applies (`null` when
-the page uses the plugin's own layout). Use it if you render the pages yourself.
+The plugin's controller applies it after the core built the page; the pages are not meant to be rendered
+by your own controller.
 
 A Content-Security-Policy middleware of your application runs after the controller and changes this header.
 Cake's `CspMiddleware` adds its policy next to the page's (`withAddedHeader()`): browsers enforce both, so the

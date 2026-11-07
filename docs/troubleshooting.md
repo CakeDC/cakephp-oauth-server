@@ -111,14 +111,14 @@ with the reason. Run `bin/cake oauth check` and fix what it names
 ([configuration](configuration.md#an-invalid-configuration)).
 
 The same 401 appears for a single Token authenticator whose `resource` is not declared, whose resource is at the
-host root without `paths`, or whose `paths` is not a list of path prefixes; the `Authenticators` line of
-`oauth check` names it.
+host root without paths in `OAuthServer.tokenPaths`, or that still sets the `paths` or `header` option 1.0.0
+removed; the `Authenticators` line of `oauth check` names it.
 
 ## 401 "The access token is not valid at this address"
 
 A valid token was sent to a route outside its resource's path. A token works only on the routes of its
 resource: the request path and the static part of the template of the route that matched it must both be
-below the path of the resource (`/api` for `https://example.com/api`, or the authenticator's `paths`);
+below the path of the resource (`/api` for `https://example.com/api`, or what `OAuthServer.tokenPaths` gives it);
 anywhere else the request is refused. Check that:
 
 - you call the resource at its own URL;
@@ -126,7 +126,7 @@ anywhere else the request is refused. Check that:
   matches the URL `/api/orders`, while `/api/{lang}/orders` is;
 - `AuthenticationMiddleware` comes after `RoutingMiddleware` (before routing every token is refused).
 
-Set `paths` (and `OAuthServer.tokenPaths`) if your routes live elsewhere
+Set `OAuthServer.tokenPaths` if your routes live elsewhere
 ([protecting-apis](protecting-apis.md#where-a-token-works)).
 
 ## "The `Token` alias has already been loaded"
@@ -190,7 +190,7 @@ See the table in [commands](commands.md#oauth-check). The ones that most often f
 | `Routes` | A route of your application connected before the plugin's takes `<prefix>/token` |
 | `Middleware` | `CsrfProtectionMiddleware` or `AuthenticationMiddleware` runs before `RoutingMiddleware`, where the routes of a resource cannot be told apart (it fails when a Token authenticator is loaded) |
 | `CSRF` | The skip callback is missing, it skips session pages too (a callback like `fn () => true`), or there is no CSRF middleware at all |
-| `Authenticators` | A session, cookie (remember-me) or form authenticator is loaded before the Token one, there is no Token authenticator, or it refuses every token (an undeclared `resource`, a root resource without `paths`) |
+| `Authenticators` | A session, cookie (remember-me) or form authenticator is loaded before the Token one, there is no Token authenticator, or it refuses every token (an undeclared `resource`, a root resource without token paths, a removed `paths` or `header` option) |
 | `RBAC` | The bypass rule is missing |
 | `Rate limiting` | The cache configuration named in `rateLimit.cache` does not exist, or it is an `Array` or `Null` engine, which keeps nothing between requests |
 | `Client metadata documents` | `ext-curl` is not installed |

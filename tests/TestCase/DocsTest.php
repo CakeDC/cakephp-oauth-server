@@ -9,9 +9,9 @@ use PHPUnit\Framework\TestCase;
 class DocsTest extends TestCase
 {
     /**
-     * Composer reads stability flags from the root package only, so a beta of the plugin needs the core named too.
+     * A stable release from Packagist: the plugin alone, Composer brings the core.
      */
-    private const BETA_INSTALL = 'composer require cakedc/cakephp-oauth-server:^1.0@beta cakedc/oauth-server:^1.0@beta';
+    private const INSTALL = 'composer require cakedc/cakephp-oauth-server';
 
     /**
      * Every Markdown file of the documentation, README first.
@@ -48,7 +48,7 @@ class DocsTest extends TestCase
                     // Plugin settings.
                     'userProvider', 'className', 'table', 'finder', 'displayField', 'canAuthorize', 'forClient',
                     'scopes', 'login', 'redirectParam', 'identityAttribute', 'consent', 'layout', 'connections',
-                    'enabled', 'rateLimit', 'cache', 'services', 'clock', 'transport', 'dns', 'users.resource', 'users.paths', 'tokenPaths',
+                    'enabled', 'rateLimit', 'cache', 'users.resource', 'tokenPaths',
                     'csrfCookieName',
                     // Core settings.
                     'issuer', 'secret', 'resources', 'defaultResource', 'routePrefix', 'tokenPrefix', 'lifetimes',
@@ -70,12 +70,13 @@ class DocsTest extends TestCase
             ],
             'installation.md' => [
                 'OAuthServer::csrfSkip', 'migrations migrate -p CakeDC/OAuthServer', 'CakeDC/OAuthServer.Token',
-                '20261017120000_AddOAuthCodesSubjectIndex.php', self::BETA_INSTALL, '"prefer-stable": true',
+                '20261017120000_AddOAuthCodesSubjectIndex.php', '20261107120000_AddOAuthTokensRotationSeal.php',
+                self::INSTALL,
                 'csrfCookieName', 'loginUrl',
             ],
             'protecting-apis.md' => [
                 'OAuthServer::token', 'OAuthIdentity', 'CakeDC/OAuthServer.Token', 'resourceMetadataUrl',
-                'skipTwoFactorVerify', 'requireIdentity',
+                'skipTwoFactorVerify', 'requireIdentity', 'OAuthServer.tokenPaths',
             ],
             'cakedc-users.md' => [
                 'OAuthServer::rbacPermissions', 'OAuthServerToken', 'RbacPermissionsProvider',
@@ -83,20 +84,20 @@ class DocsTest extends TestCase
             ],
             'users.md' => ['--consents', 'deleteConsentsBySubject', 'revokeAllForSubject', 'OrmUserProvider'],
             'pages.md' => [
-                'templates/plugin/CakeDC/OAuthServer', 'oauth_server.po', 'OAuthServer::pageCsp',
+                'templates/plugin/CakeDC/OAuthServer', 'oauth_server.po',
                 'clientLabel()', 'declaredName()', 'QuotedName::html', '$notice', 'approvedBefore',
                 'webHosts()', 'hasNonWebRedirect()',
             ],
             'testing.md' => [
                 'OAuthTestTrait', 'oauthTokenFor', 'withOAuthToken', 'actAsOAuth', 'OAuthServer::reset',
-                'cookie(session_name()',
+                'cookie(session_name()', 'oauthReplaceServices',
             ],
             'mcp.md' => ['mcpTokenValidator', 'cakedc/cakephp-mcp', 'mcp/sdk 0.9', 'resource_metadata', 'cookie jar'],
             'deployment.md' => [
                 'trustProxy', 'setTrustedProxies', '160.79.104.0/21', 'utf8mb4_bin', 'CHAR(36)',
             ],
             'troubleshooting.md' => ['oauth check', 'OAuthServer::csrfSkip', 'csrfCookieName'],
-            'index.md' => ['OAuthServer::server', 'OAuthServer::forRequest', 'OAuthServer::reset', 'QuotedName'],
+            'index.md' => ['OAuthServer::server', 'OAuthServer::reset', 'QuotedName', 'oauth.connections'],
         ];
     }
 
@@ -145,10 +146,10 @@ class DocsTest extends TestCase
         }
     }
 
-    public function testTheReadmeGivesTheBetaInstallCommand(): void
+    public function testTheReadmeGivesTheInstallCommand(): void
     {
         $this->assertStringContainsString(
-            self::BETA_INSTALL,
+            self::INSTALL,
             (string)file_get_contents(dirname(__DIR__, 2) . '/README.md'),
         );
     }
@@ -183,9 +184,20 @@ class DocsTest extends TestCase
         $this->assertStringNotContainsString('send no cookies', self::docs());
     }
 
-    public function testChangelogHasTheFirstRelease(): void
+    public function testChangelogHasTheStableRelease(): void
     {
-        $this->assertMatchesRegularExpression('/^## 1\.0\.0-beta1 \((unreleased|\d{4}-\d{2}-\d{2})\)$/m', $this->changelog());
+        $this->assertMatchesRegularExpression('/^## 1\.0\.0 \((unreleased|\d{4}-\d{2}-\d{2})\)$/m', $this->changelog());
+        $this->assertMatchesRegularExpression('/^## 1\.0\.0-beta1 \(\d{4}-\d{2}-\d{2}\)$/m', $this->changelog());
+    }
+
+    /**
+     * Settings and methods 1.0.0 removed are named only in the changelog and in upgrade hints, never as current API.
+     */
+    public function testNoPageDocumentsWhat1Point0Removed(): void
+    {
+        foreach (['OAuthServer::pageCsp', 'OAuthServer::forRequest', 'csrfSkip($request, $paths)', '@beta'] as $removed) {
+            $this->assertStringNotContainsString($removed, self::docs(), $removed);
+        }
     }
 
     private function changelog(): string

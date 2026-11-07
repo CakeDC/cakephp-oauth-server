@@ -245,6 +245,7 @@ final class OrmStorage implements StorageInterface
             'revoked_at' => $token->revokedAt,
             'last_used_at' => $token->lastUsedAt,
             'family_started_at' => $token->familyStartedAt,
+            'rotation_seal' => $token->rotationSeal,
             'created' => $token->createdAt,
             'modified' => $token->createdAt,
         ], ['validate' => false, 'accessibleFields' => ['*' => true]]), [
@@ -282,7 +283,7 @@ final class OrmStorage implements StorageInterface
     public function markTokenUsed(string $id, DateTimeImmutable $at): bool
     {
         $changed = $this->tokens()->updateAll(
-            ['used_at' => $at, 'modified' => $at],
+            ['used_at' => $at, 'rotation_seal' => null, 'modified' => $at],
             ['id' => $id, 'used_at IS' => null, 'revoked_at IS' => null],
         );
 
@@ -648,6 +649,7 @@ final class OrmStorage implements StorageInterface
             revokedAt: self::nullableDate($row->get('revoked_at')),
             lastUsedAt: self::nullableDate($row->get('last_used_at')),
             familyStartedAt: self::nullableDate($row->get('family_started_at')),
+            rotationSeal: $row->get('rotation_seal') === null ? null : (string)$row->get('rotation_seal'),
         );
     }
 

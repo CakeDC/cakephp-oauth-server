@@ -7,14 +7,11 @@ use Cake\Core\Configure;
 use Cake\Core\Exception\CakeException;
 use Cake\Core\Plugin;
 use Cake\Utility\Security;
-use CakeDC\OAuth\Server\Client\Cimd\DnsResolverInterface;
-use CakeDC\OAuth\Server\Client\Cimd\HttpTransportInterface;
 use CakeDC\OAuth\Server\Config\ServerConfig;
 use CakeDC\OAuth\Server\Resource\ResourceIdentifier;
 use CakeDC\OAuthServer\Http\RequestPaths;
 use CakeDC\OAuthServer\Identity\OrmUserProvider;
 use InvalidArgumentException;
-use Psr\Clock\ClockInterface;
 use SensitiveParameter;
 use Throwable;
 
@@ -30,16 +27,18 @@ final class PluginConfig
         'login' => ['url', 'redirectParam', 'identityAttribute'],
         'consent' => ['layout'],
         'connections' => ['enabled', 'layout'],
-        'services' => ['clock', 'transport', 'dns'],
-        'users' => ['resource', 'paths'],
+        'users' => ['resource'],
         'tokenPaths' => [],
         'csrfCookieName' => [],
     ];
 
-    private const SERVICE_TYPES = [
-        'clock' => ClockInterface::class,
-        'transport' => HttpTransportInterface::class,
-        'dns' => DnsResolverInterface::class,
+    /**
+     * Settings 1.0.0 removed, with what replaces them. They never reach the core, so the routes and the paths keep
+     * working, but the server is not built until they are gone.
+     */
+    private const REMOVED = [
+        'services' => '"OAuthServer.services" was removed in 1.0.0: in tests, replace the clock, the metadata '
+            . 'transport or the DNS resolver with OAuthTestTrait::oauthReplaceServices().',
     ];
 
     /**
@@ -91,7 +90,7 @@ final class PluginConfig
      */
     private function buildServerConfig(#[SensitiveParameter] ?string $secret): ServerConfig
     {
-        $core = array_diff_key($this->settings, self::PLUGIN_SECTIONS);
+        $core = array_diff_key($this->settings, self::PLUGIN_SECTIONS, self::REMOVED);
         $core['issuer'] = $this->configuredIssuer();
         if ($secret !== null) {
             $core['secret'] = $secret;
@@ -239,10 +238,16 @@ final class PluginConfig
      */
     public function validatePluginSettings(): void
     {
+        foreach (self::REMOVED as $key => $message) {
+            if (array_key_exists($key, $this->settings)) {
+                throw new InvalidArgumentException($message);
+            }
+        }
         $this->usersResource();
-        self::pathList($this->section('users')['paths'] ?? null, 'OAuthServer.users.paths');
-        $this->tokenPaths();
         $this->csrfCookieName();
+        if (isset($this->settings['tokenPaths'])) {
+            $this->resourcePaths();
+        }
     }
 
     /**
@@ -387,31 +392,25 @@ final class PluginConfig
     }
 
     /**
-     * The resource the Token authenticator that the cakedc/users integration registers validates against,
-     * or null for the server's default resource.
+     * The resource, or the list of resources, the Token authenticator that the cakedc/users integration registers
+     * validates against, or null for the server's default resource.
      *
-     * @return string|null
+     * @return list<string>|string|null
      */
-    public function usersResource(): ?string
+    public function usersResource(): string|array|null
     {
         $resource = $this->section('users')['resource'] ?? null;
-        if ($resource !== null && !is_string($resource)) {
-            throw new InvalidArgumentException('"OAuthServer.users.resource" must be a resource identifier.');
+        $valid = $resource === null || is_string($resource)
+            || is_array($resource) && $resource !== [] && array_is_list($resource)
+            && array_filter($resource, 'is_string') === $resource;
+        if (!$valid) {
+            throw new InvalidArgumentException(
+                '"OAuthServer.users.resource" must be a resource identifier or a list of them.',
+            );
         }
 
+        /** @var list<string>|string|null $resource */
         return $resource;
-    }
-
-    /**
-     * The path prefixes the Token authenticator of the cakedc/users integration authenticates in:
-     * `OAuthServer.users.paths`, else `OAuthServer.tokenPaths`, else null (the path of its resource).
-     *
-     * @return list<string>|null
-     */
-    public function usersPaths(): ?array
-    {
-        return self::pathList($this->section('users')['paths'] ?? null, 'OAuthServer.users.paths')
-            ?? $this->tokenPaths();
     }
 
     /**
@@ -444,49 +443,97 @@ final class PluginConfig
     }
 
     /**
-     * The path prefixes configured in `OAuthServer.tokenPaths`, or null when it is not set.
+     * Where a bearer token of each declared resource is accepted, which is also where CSRF protection is skipped
+     * for it. One setting decides it for the Token authenticators, the cakedc/users integration and
+     * OAuthServer::csrfSkip(): `OAuthServer.tokenPaths`, either a list of path prefixes for every resource or a map
+     * from resource identifier to its list. A resource it does not name lives at the path of its identifier; a
+     * resource at the host root gets no path by itself (covering every route takes an explicit `['/']`). Read
+     * without touching the secret.
      *
-     * @return list<string>|null
-     * @throws \InvalidArgumentException
+     * @return array<string, list<string>> Path prefixes by canonical resource identifier.
+     * @throws \InvalidArgumentException For an invalid resource or `tokenPaths` setting.
      */
-    public function tokenPaths(): ?array
+    public function resourcePaths(): array
     {
-        return self::pathList($this->settings['tokenPaths'] ?? null, 'OAuthServer.tokenPaths');
+        $configured = $this->configuredTokenPaths();
+        $paths = [];
+        foreach ($this->pathConfig()->resources->all() as $resource) {
+            $path = RequestPaths::ofResource($resource->identifier);
+            $paths[$resource->identifier] = $configured['*']
+                ?? $configured[$resource->identifier]
+                ?? ($path === '/' ? [] : [$path]);
+        }
+
+        return $paths;
     }
 
     /**
-     * Where a bearer token of this server is expected: `OAuthServer.tokenPaths` when set, otherwise the paths
-     * of the declared resources. A resource at the host root contributes nothing: covering every route takes
-     * an explicit `OAuthServer.tokenPaths = ['/']`.
+     * Where a bearer token of the declared resource $resource is accepted (see resourcePaths()).
+     *
+     * @param string $resource A declared resource identifier, in any spelling.
+     * @return list<string>
+     * @throws \InvalidArgumentException When the resource is not declared, the settings are invalid, or the resource
+     *   is at the host root and `OAuthServer.tokenPaths` gives it no paths.
+     */
+    public function pathsFor(string $resource): array
+    {
+        $identifier = $this->declaredResource($resource);
+        if ($identifier === null) {
+            throw new InvalidArgumentException(
+                sprintf('The resource "%s" is not declared in OAuthServer.resources.', $resource),
+            );
+        }
+        $paths = $this->resourcePaths()[$identifier];
+        if ($paths === []) {
+            throw new InvalidArgumentException(sprintf(
+                'The resource "%s" is at the host root, so its token would be accepted on every route. Give it its '
+                . 'paths in OAuthServer.tokenPaths: a list of path prefixes, or [\'/\'] to accept the token on every '
+                . 'route.',
+                $identifier,
+            ));
+        }
+
+        return $paths;
+    }
+
+    /**
+     * Every path where a bearer token of this server is accepted, for any resource.
      *
      * @return list<string>
      * @throws \InvalidArgumentException For an invalid resource or `tokenPaths` setting.
      */
     public function bearerPaths(): array
     {
-        $configured = $this->tokenPaths();
-        if ($configured !== null) {
-            return $configured;
-        }
-
         return array_values(array_unique(array_merge(...array_values($this->resourcePaths()))));
     }
 
     /**
-     * Where a bearer token of each declared resource is expected, which is where CSRF protection is skipped
-     * for it: `OAuthServer.tokenPaths` for every resource when set, otherwise the path of the resource itself.
-     * A resource at the host root gets no path by itself. Read without touching the secret.
+     * `OAuthServer.tokenPaths`, normalized: `['*' => paths]` for a list, the paths by canonical resource identifier
+     * for a map, `[]` when it is not set.
      *
-     * @return array<string, list<string>> Path prefixes by resource identifier.
-     * @throws \InvalidArgumentException For an invalid resource or `tokenPaths` setting.
+     * @return array<string, list<string>>
+     * @throws \InvalidArgumentException
      */
-    public function resourcePaths(): array
+    private function configuredTokenPaths(): array
     {
-        $configured = $this->tokenPaths();
+        $value = $this->settings['tokenPaths'] ?? null;
+        if ($value === null) {
+            return [];
+        }
+        if (!is_array($value) || $value === [] || array_is_list($value)) {
+            return ['*' => self::pathList($value, 'OAuthServer.tokenPaths') ?? []];
+        }
         $paths = [];
-        foreach ($this->pathConfig()->resources->all() as $resource) {
-            $path = RequestPaths::ofResource($resource->identifier);
-            $paths[$resource->identifier] = $configured ?? ($path === '/' ? [] : [$path]);
+        foreach ($value as $resource => $list) {
+            $identifier = is_string($resource) ? $this->declaredResource($resource) : null;
+            if ($identifier === null) {
+                throw new InvalidArgumentException(sprintf(
+                    '"OAuthServer.tokenPaths" must be a list of path prefixes, or a map from declared resource '
+                    . 'identifier to its list; "%s" is not a declared resource.',
+                    (string)$resource,
+                ));
+            }
+            $paths[$identifier] = self::pathList($list, sprintf('OAuthServer.tokenPaths.%s', $resource)) ?? [];
         }
 
         return $paths;
@@ -514,32 +561,6 @@ final class PluginConfig
     public function defaultResourceIdentifier(): string
     {
         return $this->pathConfig()->resources->defaultResource()->identifier;
-    }
-
-    /**
-     * The path prefixes the cakedc/users integration's Token authenticator will authenticate in, or the reason
-     * there is none.
-     *
-     * @return list<string>|string The prefixes, or an error message naming the settings to fix.
-     * @throws \InvalidArgumentException For an invalid `users` or `tokenPaths` setting.
-     */
-    public function effectiveUsersPaths(): array|string
-    {
-        $paths = $this->usersPaths();
-        if ($paths !== null) {
-            return $paths;
-        }
-        $resource = $this->usersResource() ?? $this->defaultResourceIdentifier();
-        $path = RequestPaths::ofResource($resource);
-        if ($path === '/') {
-            return sprintf(
-                'the resource "%s" is at the host root, so its token would be accepted on every route; set '
-                . 'OAuthServer.users.paths or OAuthServer.tokenPaths (["/"] to accept it everywhere)',
-                $resource,
-            );
-        }
-
-        return [$path];
     }
 
     /**
@@ -609,27 +630,6 @@ final class PluginConfig
     }
 
     /**
-     * Replacement services (advanced; used by tests).
-     *
-     * @return array<string, object>
-     */
-    public function services(): array
-    {
-        $services = [];
-        foreach ($this->section('services') as $key => $service) {
-            $type = self::SERVICE_TYPES[$key];
-            if (!$service instanceof $type) {
-                throw new InvalidArgumentException(
-                    sprintf('"OAuthServer.services.%s" must be an instance of %s.', $key, $type),
-                );
-            }
-            $services[$key] = $service;
-        }
-
-        return $services;
-    }
-
-    /**
      * Path prefix of the endpoints below the issuer, as validated by the core.
      *
      * @return string
@@ -667,6 +667,12 @@ final class PluginConfig
         }
         if (!is_array($section)) {
             throw new InvalidArgumentException(sprintf('"OAuthServer.%s" must be an array.', $name));
+        }
+        if ($name === 'users' && array_key_exists('paths', $section)) {
+            throw new InvalidArgumentException(
+                '"OAuthServer.users.paths" was removed in 1.0.0: set the paths of the resource in '
+                . 'OAuthServer.tokenPaths, which the integration\'s Token authenticator and csrfSkip() both read.',
+            );
         }
         $unknown = array_diff(array_keys($section), self::PLUGIN_SECTIONS[$name]);
         if ($unknown !== []) {

@@ -62,11 +62,10 @@ Behaviour behind these keys that is worth knowing before production:
   `application_type` is `native` when none of its redirect URIs is https; one that says `"web"` cannot register
   loopback http.
 - **Refresh grace.** `lifetimes.refreshReuseGrace` lets a refresh token that was just rotated be presented
-  once more (a client whose response got lost). It does not absorb concurrent refreshes: clients must
-  serialize refreshes per token, because two processes refreshing the same token at once trip reuse detection
-  and revoke the family. This is a known issue of the core's 1.0.0 betas (see its
-  [security](https://github.com/CakeDC/oauth-server/blob/1.x/docs/security.md#known-issue-concurrent-refreshes)
-  page).
+  again for a few seconds: refreshes sent at the same time with the same token, and a retry after a lost
+  response, all get the winner's pair, and nothing is revoked. After the window an old refresh token revokes the
+  family. See the core's
+  [security](https://github.com/CakeDC/oauth-server/blob/1.x/docs/security.md#concurrent-refreshes) page.
 - **Family cap.** `lifetimes.family` is a hard cap for a whole chain of refresh tokens. It is stored per
   token (`family_started_at`), so it survives pruning.
 - **Personal tokens off.** Setting `personalTokens` to `false` stops every existing personal token at once.
@@ -155,29 +154,42 @@ Used only with `CakeDC/Users`.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `users.resource` | string | the server's default resource | The resource the integration's token authenticator validates against |
-| `users.paths` | list of strings | `tokenPaths`, else the path of the resource | The path prefixes where the integration's token authenticator authenticates. Set `tokenPaths` to the same list so `OAuthServer::csrfSkip()` skips CSRF in the same places |
+| `users.resource` | string or list of strings | the server's default resource | The resource, or the resources, the integration's token authenticator validates against |
 
-The authenticator accepts a token only on routes below those paths (the request path and the template of the
-matched route), and scope checks inside them are your job. See [cakedc-users](cakedc-users.md) and
+The authenticator accepts a token only on the token paths of its resource (`tokenPaths`, below), checked against
+the request path and the template of the matched route, and scope checks inside them are your job. 1.0.0 removed
+`users.paths`: set `tokenPaths` instead, which `OAuthServer::csrfSkip()` reads too. See [cakedc-users](cakedc-users.md) and
 [protecting-apis](protecting-apis.md#where-a-token-works).
 
 ### `tokenPaths`
 
-A list of path prefixes (`['/api', '/mcp']`) where bearer tokens of this server are expected. Optional.
-On routes below these paths `OAuthServer::csrfSkip()` skips CSRF for a request with a bearer token of this
-server and for a request with no credential at all (no `Authorization` header, no cookie but the CSRF cookie)
-([installation](installation.md#csrf)), and the cakedc/users integration authenticates only there when
-`users.paths` is not set. Default: the paths of the declared `resources`, where a resource at the host root
-contributes nothing. Set `['/']` to make tokens work on every route; that is a deliberate choice, never a
+Where bearer tokens of this server are accepted. Optional. One setting for every place that needs it: the Token
+authenticators (yours and the cakedc/users integration's) authenticate only there, and `OAuthServer::csrfSkip()`
+skips CSRF there for a request with a bearer token of this server and for a request with no credential at all
+(no `Authorization` header, no cookie but the CSRF cookie) ([installation](installation.md#csrf)).
+
+It takes either a list of path prefixes for every resource, or a list per resource, keyed by the resource
+identifier (in any spelling):
+
+```php
+'tokenPaths' => ['/api', '/mcp'],
+// or
+'tokenPaths' => [
+    'https://example.com/api' => ['/api', '/account/export'],
+    'https://example.com' => ['/'],
+],
+```
+
+A resource the map does not name keeps the path of its identifier. Default: the path of each declared resource,
+where a resource at the host root has none (its tokens are refused until you give it paths). Set `['/']` to make tokens work on every route; that is a deliberate choice, never a
 default: a request without a token or cookies then skips CSRF on every route except the consent and connections
 pages and the login action, so every other sign-in form loses its login CSRF protection; avoid it when you have
 such forms. Prefixes match on segment boundaries (`/api` covers
 `/api/x`, not `/apix`) and are compared with the full request path and with the static part of the matched
 route's template, base directory included ([where a token works](protecting-apis.md#where-a-token-works)).
-If you set
-custom `paths` on your own Token authenticator, set `tokenPaths` to the same list (or pass it to
-`csrfSkip($request, $paths)`).
+A key that is not a declared resource, an empty list or a path that does not start with `/` is an invalid
+setting. 1.0.0 removed the Token authenticator's `paths` option, `users.paths` and the second argument of
+`csrfSkip()`: `tokenPaths` replaces all three.
 
 ### `csrfCookieName`
 
@@ -196,16 +208,11 @@ cookie. `SessionCsrfProtectionMiddleware` sets no such cookie, so the setting do
 ([installation](installation.md#csrf)). The session cookie's name (`Session.cookie`, else `session_name()`) is
 refused too: it would make session requests on the token paths count as having no credential.
 
-### `services`
+### Replacing services in tests
 
-Advanced. Replacement services, used by the plugin's own tests. Each value must be an instance of the
-named interface or `InvalidArgumentException` is thrown.
-
-| Key | Interface |
-| --- | --- |
-| `clock` | `Psr\Clock\ClockInterface` |
-| `transport` | `CakeDC\OAuth\Server\Client\Cimd\HttpTransportInterface` |
-| `dns` | `CakeDC\OAuth\Server\Client\Cimd\DnsResolverInterface` |
+The configuration holds production settings only. To replace the clock, the metadata document transport or the
+DNS resolver in a test, use `OAuthTestTrait::oauthReplaceServices()` ([testing](testing.md)). 1.0.0 removed the
+`services` setting: when it is still set, the server is not built and the message names the replacement.
 
 ## How defaults are computed
 

@@ -9,11 +9,8 @@ use Cake\Utility\Security;
 use CakeDC\OAuth\Server\Config\ServerConfig;
 use CakeDC\OAuthServer\Config\PluginConfig;
 use CakeDC\OAuthServer\Identity\OrmUserProvider;
-use DateTimeImmutable;
 use InvalidArgumentException;
-use Psr\Clock\ClockInterface;
 use ReflectionProperty;
-use stdClass;
 
 class PluginConfigTest extends TestCase
 {
@@ -215,28 +212,6 @@ class PluginConfigTest extends TestCase
         $this->assertSame($config->serverConfig(), $config->serverConfig());
     }
 
-    public function testServicesAreValidated(): void
-    {
-        $clock = new class implements ClockInterface {
-            public function now(): DateTimeImmutable
-            {
-                return new DateTimeImmutable();
-            }
-        };
-
-        $this->assertSame(['clock' => $clock], (new PluginConfig(['services' => ['clock' => $clock]]))->services());
-
-        try {
-            (new PluginConfig(['services' => ['clock' => new stdClass()]]))->services();
-            $this->fail('Expected an exception.');
-        } catch (InvalidArgumentException $e) {
-            $this->assertStringContainsString('OAuthServer.services.clock', $e->getMessage());
-        }
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('OAuthServer.services.cache');
-        (new PluginConfig(['services' => ['cache' => $clock]]))->services();
-    }
-
     public function testLayoutsMustBeNamesFalseOrNull(): void
     {
         $this->assertSame('app', (new PluginConfig(['consent' => ['layout' => 'app']]))->consentLayout());
@@ -330,39 +305,66 @@ class PluginConfigTest extends TestCase
         ];
         $config = new PluginConfig(['issuer' => 'https://example.com', 'resources' => $resources]);
 
-        $this->assertNull($config->tokenPaths());
-        $this->assertNull($config->usersPaths());
-        // The root resource adds nothing: covering every route is an explicit choice.
+        // The root resource gets nothing by itself: covering every route is an explicit choice.
+        $this->assertSame(
+            ['https://example.com/mcp' => ['/mcp'], 'https://example.com/api/v1' => ['/api/v1'], 'https://example.com' => []],
+            $config->resourcePaths(),
+        );
         $this->assertSame(['/mcp', '/api/v1'], $config->bearerPaths());
+        $this->assertSame(['/mcp'], $config->pathsFor('https://example.com/mcp'));
+        try {
+            $config->pathsFor('https://example.com/');
+            $this->fail('A root resource without token paths has none.');
+        } catch (InvalidArgumentException $e) {
+            $this->assertStringContainsString('host root', $e->getMessage());
+            $this->assertStringContainsString('OAuthServer.tokenPaths', $e->getMessage());
+        }
 
+        // A list applies to every resource.
         $config = new PluginConfig(['issuer' => 'https://example.com', 'resources' => $resources,
             'tokenPaths' => ['/rest/', '/a']]);
-        $this->assertSame(['/rest', '/a'], $config->tokenPaths());
+        $this->assertSame(['/rest', '/a'], $config->pathsFor('https://example.com/mcp'));
+        $this->assertSame(['/rest', '/a'], $config->pathsFor('https://example.com/'));
         $this->assertSame(['/rest', '/a'], $config->bearerPaths());
-        $this->assertSame(['/rest', '/a'], $config->usersPaths());
 
+        // A map sets the paths of the resources it names, in any spelling of their identifier; the others keep theirs.
         $config = new PluginConfig(['issuer' => 'https://example.com', 'resources' => $resources,
-            'tokenPaths' => ['/rest'], 'users' => ['paths' => ['/me']]]);
-        $this->assertSame(['/me'], $config->usersPaths());
+            'tokenPaths' => ['HTTPS://EXAMPLE.COM/mcp' => ['/mcp', '/tools/'], 'https://example.com/' => ['/']]]);
+        $this->assertSame(
+            ['https://example.com/mcp' => ['/mcp', '/tools'], 'https://example.com/api/v1' => ['/api/v1'], 'https://example.com' => ['/']],
+            $config->resourcePaths(),
+        );
+        $this->assertSame(['/mcp', '/tools'], $config->pathsFor('https://example.com/mcp'));
     }
 
     public function testInvalidTokenPathsAreRefused(): void
     {
-        foreach (['tokenPaths' => [[], ['api'], [1], '/api', ['/a/../b']]] as $key => $values) {
-            foreach ($values as $value) {
-                $config = new PluginConfig(['resources' => ['https://example.com/a' => ['scopes' => ['a' => 'A']]],
-                    'issuer' => 'https://example.com', $key => $value]);
-                try {
-                    $config->tokenPaths();
-                    $this->fail('Refused: ' . json_encode($value));
-                } catch (InvalidArgumentException $e) {
-                    $this->assertStringContainsString('OAuthServer.tokenPaths', $e->getMessage());
-                }
+        $values = [
+            [], ['api'], [1], '/api', ['/a/../b'],
+            ['https://example.com/unknown' => ['/x']],
+            ['https://example.com/a' => []],
+            ['https://example.com/a' => '/a'],
+            ['https://example.com/a' => ['/a'], 0 => '/b'],
+        ];
+        foreach ($values as $value) {
+            $config = new PluginConfig(['resources' => ['https://example.com/a' => ['scopes' => ['a' => 'A']]],
+                'issuer' => 'https://example.com', 'tokenPaths' => $value]);
+            try {
+                $config->resourcePaths();
+                $this->fail('Refused: ' . json_encode($value));
+            } catch (InvalidArgumentException $e) {
+                $this->assertStringContainsString('OAuthServer.tokenPaths', $e->getMessage());
             }
         }
-        $config = new PluginConfig(['users' => ['paths' => 'api']]);
+    }
+
+    public function testTheRemovedUsersPathsSettingNamesItsReplacement(): void
+    {
+        $config = new PluginConfig(['users' => ['paths' => ['/me']]]);
+
         $this->expectException(InvalidArgumentException::class);
-        $config->usersPaths();
+        $this->expectExceptionMessage('OAuthServer.tokenPaths');
+        $config->validatePluginSettings();
     }
 
     public function testTheCsrfCookieNameDefaultsToTheMiddlewaresAndIsNotPassedToTheCore(): void

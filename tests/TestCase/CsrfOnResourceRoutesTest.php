@@ -96,8 +96,7 @@ class CsrfOnResourceRoutesTest extends TestCase
     public function testAnExpiredTokenPostedToAResourceRouteGetsTheChallenge(): void
     {
         $clock = new FrozenClock();
-        Configure::write('OAuthServer.services.clock', $clock);
-        OAuthServer::reset();
+        $this->oauthReplaceServices(clock: $clock);
         $token = $this->oauthTokenFor(1, ['api'], 'http://localhost/api');
         $clock->advance(2 * 86400);
 
@@ -142,8 +141,7 @@ class CsrfOnResourceRoutesTest extends TestCase
         // with every POST.
         $this->useMcpEndpoint();
         $clock = new FrozenClock();
-        Configure::write('OAuthServer.services.clock', $clock);
-        OAuthServer::reset();
+        $this->oauthReplaceServices(clock: $clock);
         $token = $this->oauthTokenFor(1, ['content:read'], 'http://localhost/mcp');
         $this->withOAuthToken($token);
         $this->keepTheCsrfCookieOf('/mcp');
@@ -178,8 +176,7 @@ class CsrfOnResourceRoutesTest extends TestCase
     public function testALoadBalancerCookieDoesNotHideTheChallenge(): void
     {
         $clock = new FrozenClock();
-        Configure::write('OAuthServer.services.clock', $clock);
-        OAuthServer::reset();
+        $this->oauthReplaceServices(clock: $clock);
         $token = $this->oauthTokenFor(1, ['api'], 'http://localhost/api');
         $clock->advance(2 * 86400);
         $this->cookie('AWSALB', 'a-sticky-session-of-the-load-balancer');
@@ -246,8 +243,7 @@ class CsrfOnResourceRoutesTest extends TestCase
     {
         $this->useMcpEndpoint();
         $clock = new FrozenClock();
-        Configure::write('OAuthServer.services.clock', $clock);
-        OAuthServer::reset();
+        $this->oauthReplaceServices(clock: $clock);
         $token = $this->oauthTokenFor(1, ['content:read'], 'http://localhost/mcp');
 
         $this->withOAuthToken($token);
@@ -273,7 +269,7 @@ class CsrfOnResourceRoutesTest extends TestCase
     {
         // Tokens work on every route here, so the session action is on the routes of a resource. The Token
         // authenticator comes first: it answers the token, and the session is never consulted.
-        Configure::write('TestApp.tokenAuthenticator', ['resource' => 'http://localhost/api', 'paths' => ['/']]);
+        Configure::write('TestApp.tokenAuthenticator', ['resource' => 'http://localhost/api']);
         Configure::write('OAuthServer.tokenPaths', ['/']);
         OAuthServer::reset();
         $revoked = $this->oauthTokenFor(1, ['api'], 'http://localhost/api');
@@ -338,7 +334,7 @@ class CsrfOnResourceRoutesTest extends TestCase
 
     public function testTheSessionPagesAndTheLoginAreAlwaysCheckedEvenWhenTokensWorkEverywhere(): void
     {
-        Configure::write('TestApp.tokenAuthenticator', ['resource' => 'http://localhost/api', 'paths' => ['/']]);
+        Configure::write('TestApp.tokenAuthenticator', ['resource' => 'http://localhost/api']);
         Configure::write('OAuthServer.tokenPaths', ['/']);
         OAuthServer::reset();
 
@@ -359,7 +355,7 @@ class CsrfOnResourceRoutesTest extends TestCase
     public function testTheLoginIsRecognisedByTheActionItRoutesTo(): void
     {
         // The fallback routes reach the login action at /Pages/login too.
-        Configure::write('TestApp.tokenAuthenticator', ['resource' => 'http://localhost/api', 'paths' => ['/']]);
+        Configure::write('TestApp.tokenAuthenticator', ['resource' => 'http://localhost/api']);
         Configure::write('OAuthServer.tokenPaths', ['/']);
         OAuthServer::reset();
 

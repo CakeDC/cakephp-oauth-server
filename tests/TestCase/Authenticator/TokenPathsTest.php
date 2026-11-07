@@ -156,7 +156,7 @@ class TokenPathsTest extends TestCase
     public function testPathsAtTheRootStillCoverARouteThatStartsWithAPlaceholder(): void
     {
         // Accepting the token everywhere is explicit, and then it is accepted on such a route too.
-        Configure::write('TestApp.tokenAuthenticator', ['resource' => 'http://localhost/mcp', 'paths' => ['/']]);
+        Configure::write('TestApp.tokenAuthenticator', ['resource' => 'http://localhost/mcp']);
         Configure::write('OAuthServer.tokenPaths', ['/']);
         OAuthServer::reset();
         $this->actAsOAuth(1, ['content:read'], 'http://localhost/mcp');
@@ -282,12 +282,11 @@ class TokenPathsTest extends TestCase
         $this->assertSame('', $this->_response->getHeaderLine('WWW-Authenticate'));
     }
 
-    public function testThePathsOptionReplacesTheDerivedPath(): void
+    public function testTheTokenPathsReplaceTheDerivedPath(): void
     {
-        $authenticator = new TokenAuthenticator(new IdentifierCollection(), [
-            'resource' => 'http://localhost/api',
-            'paths' => ['/account', '/api/v2/'],
-        ]);
+        Configure::write('OAuthServer.tokenPaths', ['http://localhost/api' => ['/account', '/api/v2/']]);
+        OAuthServer::reset();
+        $authenticator = new TokenAuthenticator(new IdentifierCollection(), ['resource' => 'http://localhost/api']);
         $token = $this->oauthTokenFor(1, ['api'], 'http://localhost/api');
         // Each path is matched by a static route of its own.
         $at = fn(string $url): bool => $authenticator->authenticate(
@@ -296,8 +295,28 @@ class TokenPathsTest extends TestCase
 
         $this->assertTrue($at('/account/delete'));
         $this->assertTrue($at('/api/v2/x'));
-        $this->assertFalse($at('/api/me'), 'The default path no longer applies when paths is set.');
+        $this->assertFalse($at('/api/me'), 'The derived path no longer applies when the resource has token paths.');
         $this->assertFalse($at('/accounts'));
+    }
+
+    /**
+     * One setting decides where a resource's tokens are accepted, for the authenticator and for csrfSkip() alike:
+     * the authenticator's own `paths` option is gone.
+     */
+    public function testThePathsOptionWasRemoved(): void
+    {
+        $authenticator = new TokenAuthenticator(new IdentifierCollection(), [
+            'resource' => 'http://localhost/api',
+            'paths' => ['/api'],
+        ]);
+        $token = $this->oauthTokenFor(1, ['api'], 'http://localhost/api');
+
+        $this->assertFalse($authenticator->authenticate(
+            Routed::request('/api/me', '/api/me')->withHeader('Authorization', 'Bearer ' . $token),
+        )->isValid());
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('OAuthServer.tokenPaths');
+        $authenticator->resolve();
     }
 
     public function testThePathIncludesTheBaseDirectory(): void
@@ -343,32 +362,81 @@ class TokenPathsTest extends TestCase
         $this->assertFalse($authenticator->authenticate($request)->isValid());
         try {
             $authenticator->resolve();
-            $this->fail('A root resource without paths must be refused.');
+            $this->fail('A root resource without token paths must be refused.');
         } catch (InvalidArgumentException $e) {
-            $this->assertStringContainsString('"paths"', $e->getMessage());
+            $this->assertStringContainsString('OAuthServer.tokenPaths', $e->getMessage());
             $this->assertStringContainsString('host root', $e->getMessage());
         }
 
-        $authenticator = new TokenAuthenticator(new IdentifierCollection(), ['paths' => ['/']]);
+        Configure::write('OAuthServer.tokenPaths', ['/']);
+        OAuthServer::reset();
+        $authenticator = new TokenAuthenticator(new IdentifierCollection(), []);
         $this->assertTrue($authenticator->authenticate($request)->isValid());
     }
 
-    public function testInvalidPathsAreRefused(): void
+    public function testInvalidTokenPathsRefuseTheTokens(): void
     {
         $token = $this->oauthTokenFor(1, ['api'], 'http://localhost/api');
-        foreach ([[], ['api'], [''], [1], ['/a/../b'], 'api'] as $paths) {
-            $authenticator = new TokenAuthenticator(new IdentifierCollection(), [
-                'resource' => 'http://localhost/api',
-                'paths' => $paths,
-            ]);
+        $settings = Configure::read('OAuthServer');
+        foreach ([[], ['api'], [''], [1], ['/a/../b'], 'api', ['http://localhost/api' => []]] as $paths) {
+            Configure::write('OAuthServer.tokenPaths', $paths);
+            $authenticator = new TokenAuthenticator(new IdentifierCollection(), ['resource' => 'http://localhost/api']);
             $request = Routed::request('/api/me', '/api/me')->withHeader('Authorization', 'Bearer ' . $token);
             $this->assertFalse($authenticator->authenticate($request)->isValid(), json_encode($paths));
             try {
                 $authenticator->resolve();
                 $this->fail('Refused: ' . json_encode($paths));
             } catch (InvalidArgumentException $e) {
-                $this->assertStringContainsString('"paths"', $e->getMessage());
+                $this->assertStringContainsString('OAuthServer.tokenPaths', $e->getMessage());
             }
+            Configure::write('OAuthServer', $settings);
         }
+    }
+
+    /**
+     * One authenticator can protect several resources: each request is checked against the resources whose token
+     * paths cover it.
+     */
+    public function testOneAuthenticatorCanProtectSeveralResources(): void
+    {
+        $authenticator = new TokenAuthenticator(new IdentifierCollection(), [
+            'resource' => ['http://localhost/api', 'http://localhost/mcp'],
+        ]);
+        $api = $this->oauthTokenFor(1, ['api'], 'http://localhost/api');
+        $mcp = $this->oauthTokenFor(1, ['content:read'], 'http://localhost/mcp');
+        $at = fn(string $url, string $token): bool => $authenticator->authenticate(
+            Routed::request($url, $url)->withHeader('Authorization', 'Bearer ' . $token),
+        )->isValid();
+
+        $this->assertTrue($at('/api/me', $api));
+        $this->assertTrue($at('/mcp/tools', $mcp));
+        $this->assertFalse($at('/api/me', $mcp), 'A token is only valid on the paths of its own resource.');
+        $this->assertFalse($at('/mcp/tools', $api));
+        $this->assertFalse($at('/account', $api));
+    }
+
+    /**
+     * Where two resources accept tokens, a refused token is refused for its own reason, not for being another
+     * resource's.
+     */
+    public function testARefusalNamesTheReasonOfTheTokensOwnResource(): void
+    {
+        Configure::write('OAuthServer.tokenPaths', ['/']);
+        OAuthServer::reset();
+        $authenticator = new TokenAuthenticator(new IdentifierCollection(), [
+            'resource' => ['http://localhost/api', 'http://localhost/mcp'],
+        ]);
+        // Person 3 is deactivated: the core refuses the token after checking its resource.
+        $server = OAuthServer::server();
+        $mcp = $server->config()->resources->get('http://localhost/mcp');
+        $this->assertNotNull($mcp);
+        $token = $server->tokenIssuer()->issuePersonal('3', $mcp, ['content:read'], 'test', $server->clock()->now()->modify('+1 hour'))['value'];
+
+        $result = $authenticator->authenticate(
+            Routed::request('/api/me', '/api/me')->withHeader('Authorization', 'Bearer ' . $token),
+        );
+
+        $this->assertFalse($result->isValid());
+        $this->assertSame(['The owner of this access token no longer has access.'], $result->getErrors());
     }
 }

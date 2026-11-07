@@ -19,12 +19,14 @@ use CakeDC\OAuthServer\Authenticator\TokenAuthenticator;
 use CakeDC\OAuthServer\OAuthServer;
 use CakeDC\OAuthServer\Test\Support\Fixtures;
 use CakeDC\OAuthServer\Test\Support\Routed;
+use CakeDC\OAuthServer\TestSuite\OAuthTestTrait;
 use DateTimeImmutable;
 use InvalidArgumentException;
 use Psr\Clock\ClockInterface;
 
 class TokenAuthenticatorTest extends TestCase
 {
+    use OAuthTestTrait;
     use IntegrationTestTrait;
 
     protected array $fixtures = Fixtures::ALL;
@@ -75,6 +77,58 @@ class TokenAuthenticatorTest extends TestCase
 
         $this->assertResponseCode(401);
         $this->assertHeaderContains('WWW-Authenticate', 'another resource');
+    }
+
+    /**
+     * A refresh token of this server is never a bearer token: refused with 401 and a reason, not passed on to the
+     * next authenticator as if it were someone else's token.
+     */
+    public function testARefreshTokenSentAsABearerTokenIsRefused(): void
+    {
+        $this->getMe('Bearer test_rt_' . str_repeat('x', 43));
+
+        $this->assertResponseCode(401);
+        $this->assertHeaderContains('WWW-Authenticate', 'Bearer error="invalid_token"');
+        $this->assertHeaderContains('WWW-Authenticate', 'A refresh token is not an access token.');
+    }
+
+    /**
+     * The server's own endpoints answer as their RFCs say whatever bearer token a client's HTTP layer adds to every
+     * request: the Token authenticator leaves them alone instead of challenging the token outside its paths.
+     */
+    public function testTheServersOwnEndpointsAreLeftToTheServer(): void
+    {
+        $bearer = ['Authorization' => 'Bearer ' . $this->personalToken()];
+
+        $this->configRequest(['headers' => $bearer]);
+        $this->get('/.well-known/oauth-authorization-server');
+        $this->assertResponseOk();
+
+        $this->configRequest(['headers' => $bearer + ['Content-Type' => 'application/x-www-form-urlencoded']]);
+        $this->post('/oauth/token', 'grant_type=nonsense');
+        $this->assertResponseCode(400);
+        $this->assertResponseContains('"error":"unsupported_grant_type"');
+        $this->assertResponseNotContains('invalid_token');
+    }
+
+    /**
+     * Bearer tokens travel in Authorization (RFC 6750), where OAuthServer::csrfSkip() looks for them too. An
+     * authenticator still configured with the removed `header` option refuses this server's tokens instead of
+     * reading them elsewhere.
+     */
+    public function testTheRemovedHeaderOptionRefusesTheTokens(): void
+    {
+        $authenticator = new TokenAuthenticator(new IdentifierCollection(), [
+            'resource' => 'http://localhost/api',
+            'header' => 'X-Api-Token',
+        ]);
+        $token = 'Bearer ' . $this->personalToken();
+
+        $inAuthorization = $authenticator->authenticate(Routed::request('/api/me', '/api/me')->withHeader('Authorization', $token));
+        $elsewhere = $authenticator->authenticate(Routed::request('/api/me', '/api/me')->withHeader('X-Api-Token', $token));
+
+        $this->assertSame(Result::FAILURE_CREDENTIALS_INVALID, $inAuthorization->getStatus());
+        $this->assertSame(Result::FAILURE_CREDENTIALS_MISSING, $elsewhere->getStatus());
     }
 
     public function testForeignBearerTokensAreNotChallenged(): void
@@ -244,8 +298,7 @@ class TokenAuthenticatorTest extends TestCase
             }
         };
         $settings = Configure::read('OAuthServer');
-        Configure::write('OAuthServer.services.clock', $clock);
-        OAuthServer::reset();
+        $this->oauthReplaceServices(clock: $clock);
         try {
             $authenticator = new TokenAuthenticator(new IdentifierCollection(), ['resource' => 'http://localhost/api']);
             $authenticate = fn(string $value) => $authenticator->authenticate(

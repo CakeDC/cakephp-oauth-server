@@ -56,7 +56,7 @@ class EndToEndTest extends TestCase
             'token_endpoint_auth_method' => 'none',
         ]);
         Configure::write('OAuthServer.cimd', ['enabled' => true]);
-        Configure::write('OAuthServer.services', ['transport' => $transport, 'dns' => new FakeDns()]);
+        $this->oauthReplaceServices(transport: $transport, dns: new FakeDns());
         OAuthServer::reset();
     }
 
@@ -478,7 +478,7 @@ class EndToEndTest extends TestCase
     {
         // A host whose Token authenticator covers every route: the token validates at /oauth/authorize and
         // /oauth/connections, so only the pages themselves stand between it and a browser login.
-        Configure::write('TestApp.tokenAuthenticator', ['resource' => 'http://localhost/api', 'paths' => ['/']]);
+        Configure::write('TestApp.tokenAuthenticator', ['resource' => 'http://localhost/api']);
         Configure::write('OAuthServer.tokenPaths', ['/']);
         OAuthServer::reset();
         $token = $this->oauthTokenFor(1, [], 'http://localhost/api');
@@ -569,12 +569,7 @@ class EndToEndTest extends TestCase
     public function testARevokedMetadataDocumentClientStaysRevokedAfterPruning(): void
     {
         $clock = new FrozenClock();
-        Configure::write('OAuthServer.services', [
-            'transport' => $this->transport,
-            'dns' => new FakeDns(),
-            'clock' => $clock,
-        ]);
-        OAuthServer::reset();
+        $this->oauthReplaceServices(clock: $clock, transport: $this->transport, dns: new FakeDns());
         $tokens = $this->connect(1, self::CLAUDE, self::CALLBACK);
 
         $this->exec('oauth client revoke ' . self::CLAUDE);

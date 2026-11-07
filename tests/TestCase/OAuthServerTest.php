@@ -16,6 +16,7 @@ use CakeDC\OAuthServer\Storage\OrmStorage;
 use CakeDC\OAuthServer\Test\Support\Fixtures;
 use CakeDC\OAuthServer\Test\Support\Routed;
 use CakeDC\OAuthServer\TestSuite\OAuthTestTrait;
+use CakeDC\OAuthServer\View\PageCsp;
 use ReflectionClass;
 use ReflectionMethod;
 
@@ -64,7 +65,6 @@ class OAuthServerTest extends TestCase
 
         OAuthServer::reset();
         $this->assertNotSame($server, OAuthServer::server());
-        $this->assertNotSame(OAuthServer::server(), OAuthServer::forRequest(new ServerRequest()));
     }
 
     /**
@@ -306,16 +306,22 @@ class OAuthServerTest extends TestCase
     /**
      * @return void
      */
-    public function testCsrfSkipUsesTokenPathsWhenConfiguredAndAnExplicitArgumentOverRules(): void
+    public function testCsrfSkipFollowsTheTokenPaths(): void
     {
         $token = $this->oauthTokenFor(1, ['api'], 'http://localhost/api');
 
+        // A list applies to every resource.
         Configure::write('OAuthServer.tokenPaths', ['/rest']);
         $this->assertTrue(OAuthServer::csrfSkip($this->post('/rest/x', $token)));
         $this->assertFalse(OAuthServer::csrfSkip($this->post('/api/x', $token)));
-        $this->assertTrue(OAuthServer::csrfSkip($this->post('/api/x', $token), ['/api']));
-        $this->assertFalse(OAuthServer::csrfSkip($this->post('/rest/x', $token), ['/api']));
-        $this->assertFalse(OAuthServer::csrfSkip($this->post('/api/x', $token, '/{v}/x'), ['/api']));
+        $this->assertFalse(OAuthServer::csrfSkip($this->post('/mcp/x', $token)));
+
+        // A map moves only the resources it names; the others keep the path of their identifier.
+        Configure::write('OAuthServer.tokenPaths', ['http://localhost/api' => ['/rest']]);
+        $this->assertTrue(OAuthServer::csrfSkip($this->post('/rest/x', $token)));
+        $this->assertFalse(OAuthServer::csrfSkip($this->post('/api/x', $token)));
+        $this->assertTrue(OAuthServer::csrfSkip($this->post('/mcp/x', $token)));
+        $this->assertFalse(OAuthServer::csrfSkip($this->post('/rest/x', $token, '/{v}/x')));
 
         Configure::write('OAuthServer.tokenPaths', ['/']);
         $this->assertTrue(OAuthServer::csrfSkip($this->post('/anything/at/all', $token)));
@@ -445,9 +451,10 @@ class OAuthServerTest extends TestCase
             $this->assertFalse(OAuthServer::csrfSkip($this->post($path, $api, $template)), $path);
         }
         $this->assertFalse(OAuthServer::csrfSkip($this->post('/api/me', null, '', '/sub')));
-        // The $paths argument scopes it like the bearer branch.
-        $this->assertTrue(OAuthServer::csrfSkip($this->post('/rest/x', null, '/rest/**'), ['/rest']));
-        $this->assertFalse(OAuthServer::csrfSkip($this->post('/api/x', null, '/api/**'), ['/rest']));
+        // The token paths scope it like the bearer branch.
+        Configure::write('OAuthServer.tokenPaths', ['/rest']);
+        $this->assertTrue(OAuthServer::csrfSkip($this->post('/rest/x', null, '/rest/**')));
+        $this->assertFalse(OAuthServer::csrfSkip($this->post('/api/x', null, '/api/**')));
     }
 
     /**
@@ -533,20 +540,20 @@ class OAuthServerTest extends TestCase
      */
     public function testPageCspIsExtendedOnlyForAnAppLayout(): void
     {
-        $this->assertNull(OAuthServer::pageCsp());
-        $this->assertNull(OAuthServer::pageCsp(true));
+        $this->assertNull(PageCsp::forPage());
+        $this->assertNull(PageCsp::forPage(true));
 
         Configure::write('OAuthServer.consent.layout', 'default');
-        $csp = OAuthServer::pageCsp();
+        $csp = PageCsp::forPage();
         $this->assertSame(
             "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; "
             . "frame-ancestors 'none'; base-uri 'none'",
             $csp,
         );
         $this->assertStringNotContainsString('script-src', (string)$csp);
-        $this->assertNull(OAuthServer::pageCsp(true));
+        $this->assertNull(PageCsp::forPage(true));
 
         Configure::write('OAuthServer.connections', ['layout' => 'default']);
-        $this->assertNotNull(OAuthServer::pageCsp(true));
+        $this->assertNotNull(PageCsp::forPage(true));
     }
 }

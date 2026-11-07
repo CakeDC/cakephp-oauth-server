@@ -1,7 +1,7 @@
 name: CI
 
-# The core (cakedc/oauth-server) is not published yet: the jobs check it out next to the plugin,
-# where the Composer path repository expects it. Switch to the Packagist version once it is published.
+# The jobs check the core (cakedc/oauth-server) out next to the plugin, where the Composer path repository of
+# the development setup expects it, so a change to both repositories is tested together.
 on:
   push:
   pull_request:
@@ -64,15 +64,15 @@ jobs:
           --health-timeout 5s
           --health-retries 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           path: cakephp-oauth-server
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: CakeDC/oauth-server
           ref: 1.x
           path: oauth-server
-      - uses: shivammathur/setup-php@v2
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: ${{ matrix.php-version }}
           extensions: curl, intl, pdo_sqlite, pdo_mysql, pdo_pgsql
@@ -98,15 +98,15 @@ jobs:
   coding-standard:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           path: cakephp-oauth-server
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: CakeDC/oauth-server
           ref: 1.x
           path: oauth-server
-      - uses: shivammathur/setup-php@v2
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: '8.4'
           extensions: intl
@@ -117,15 +117,15 @@ jobs:
   cakedc-users:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           path: cakephp-oauth-server
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: CakeDC/oauth-server
           ref: 1.x
           path: oauth-server
-      - uses: shivammathur/setup-php@v2
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: '8.4'
           extensions: curl, intl, pdo_sqlite

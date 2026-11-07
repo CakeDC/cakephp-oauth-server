@@ -1,5 +1,70 @@
 # Changelog
 
+## 1.0.0 (2026-11-07)
+
+First stable release. Requires `cakedc/oauth-server` ^1.0; both packages are on Packagist, so
+`composer require cakedc/cakephp-oauth-server` installs them without stability flags or extra repositories.
+Closes the known issues of 1.0.0-beta1 and settles the public API.
+
+- Concurrent refreshes no longer revoke the connection. With the core 1.0.0, refreshes sent at the same time with
+  the same refresh token, inside the grace window, all get the winner's pair. The new migration
+  `20261107120000_AddOAuthTokensRotationSeal` adds the column `oauth_tokens.rotation_seal` that the core needs for
+  it; `OrmStorage` saves it, clears it when the token is rotated, and the entity never serializes it. `oauth check`
+  fails while the column is missing.
+- One setting for the token paths. `OAuthServer.tokenPaths` takes a list for every resource or a list per resource
+  (keyed by the resource identifier), and the Token authenticators, the cakedc/users integration and
+  `OAuthServer::csrfSkip()` all read it, so they cannot disagree. The Token authenticator's `paths` option,
+  `OAuthServer.users.paths` and the second argument of `csrfSkip()` are gone.
+- The Token authenticator's `header` option is gone: bearer tokens are read from `Authorization` only (RFC 6750),
+  where `csrfSkip()` reads them too.
+- The Token authenticator's `resource` option, and `OAuthServer.users.resource`, take one resource identifier or a
+  list. With several, a request is checked against the resources whose token paths cover it, the token's own
+  resource first, so a refusal gives the token's real reason.
+- A refresh token of this server sent as a bearer token is refused with 401 ("A refresh token is not an access
+  token.") instead of being passed on to the next authenticator. It is never looked up and never skips CSRF.
+- The Token authenticator leaves the server's own endpoints (the metadata document, `token`, `register`,
+  `revoke`, `introspect`) to the server: a bearer token that a client's HTTP layer adds to every request no longer
+  gets a 401 there instead of the answer of RFC 6749, 7009 or 7662.
+- Bootstrapping no longer builds the configured log engines to find one that receives the `oauth` scope: it reads
+  their configuration (or the default of their class), so an engine that depends on something configured later
+  cannot fail the boot.
+- Public API: the `OAuthServer` facade keeps `server()`, `reset()`, `csrfSkip()`, `token()` and
+  `rbacPermissions()`. `pageCsp()` moved to the internal `View\PageCsp` and `forRequest()` was removed (the
+  controller builds its server through the internal `ServerFactory`). `OAuthController` is internal: change the
+  pages through templates, layouts and translations. The routes are named `oauth.metadata`, `oauth.authorize`,
+  `oauth.token`, `oauth.register`, `oauth.revoke`, `oauth.introspect` and `oauth.connections`.
+- `OAuthServer.services` left the configuration. Tests replace the clock, the metadata transport or the DNS
+  resolver with `OAuthTestTrait::oauthReplaceServices()`, and the real ones come back after each test.
+- Documentation updated for all of the above; the MCP page points to the `oauth` mode of `cakedc/cakephp-mcp`
+  2.0.0, which wires this plugin in.
+
+### Upgrading from 1.0.0-beta1
+
+- Require `cakedc/cakephp-oauth-server` without `@beta`, and drop the `@beta` requirement of `cakedc/oauth-server`
+  and any `minimum-stability` you set for them.
+- Run `bin/cake migrations migrate -p CakeDC/OAuthServer`, or copy
+  `config/Migrations/20261107120000_AddOAuthTokensRotationSeal.php` among your migrations and migrate.
+- Move the `paths` option of your Token authenticator, `OAuthServer.users.paths` and the list you passed to
+  `csrfSkip($request, $paths)` into `OAuthServer.tokenPaths`. Each removed setting is refused with a message that
+  names the replacement (the authenticator then refuses this server's tokens and `oauth check` fails).
+- Remove the `header` option of your Token authenticator.
+- In tests, replace `Configure::write('OAuthServer.services', ...)` with `$this->oauthReplaceServices(...)`.
+- Code that called `OAuthServer::pageCsp()` or `OAuthServer::forRequest()`, or extended `OAuthController`, has no
+  public replacement: these were internal.
+
+### Notes
+
+Behaviours that are deliberate and stay as they are:
+
+- `OAuthServer::csrfSkip()` skips CSRF for a bearer token of this server's prefix without validating it. Only an
+  application that approves a CORS preflight with credentials for another site is exposed, and that already gives
+  the site everything CSRF protects. The Token authenticator answers such a request first when it comes before
+  the stateful authenticators, which `oauth check` verifies at every token path.
+- Hosts with their own bearer clients (JWT, API keys) on the resource routes get CSRF's 403 for them: keep
+  skipping them with `OAuthServer::csrfSkip($request) || <your own condition>`.
+- `OAuthServer.csrfCookieName` cannot be the session cookie's name: that is an invalid setting.
+- A string `OAuthServer.login.url` is also matched by the route it resolves to, like a URL array.
+
 ## 1.0.0-beta1 (2026-10-16)
 
 First release. An OAuth 2.1 authorization server for CakePHP 5 on top of cakedc/oauth-server.

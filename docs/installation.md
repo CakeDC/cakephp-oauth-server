@@ -3,18 +3,10 @@
 ## Composer
 
 ```bash
-composer require cakedc/cakephp-oauth-server:^1.0@beta cakedc/oauth-server:^1.0@beta
+composer require cakedc/cakephp-oauth-server
 ```
 
-This installs the plugin and the core library `cakedc/oauth-server`. Both are betas, and Composer reads
-stability flags such as `@beta` only from your application's `composer.json`, never from the plugin's: an
-application with the default `"minimum-stability": "stable"` cannot install the beta core through the plugin, so
-the command names both packages. Alternatively, set this in your `composer.json` and require the plugin alone:
-
-```json
-"minimum-stability": "beta",
-"prefer-stable": true
-```
+This installs the plugin and the core library `cakedc/oauth-server` (`^1.0`), both from Packagist.
 
 The plugin needs PHP 8.2+, CakePHP 5.1.10 or later, `cakephp/authentication` 3.3.6 or later and
 `cakephp/migrations` 4 or 5.
@@ -67,8 +59,9 @@ with the same shape as the core's `schema/*.sql`: ids are `CHAR(36)`, `oauth_tok
 sensitively. See [deployment](deployment.md#database).
 
 If all of your application's migrations live in `config/Migrations/`, copy the plugin's files
-(`config/Migrations/20261016120000_CreateOAuthServerTables.php` and
-`config/Migrations/20261017120000_AddOAuthCodesSubjectIndex.php`) there unchanged and run
+(`config/Migrations/20261016120000_CreateOAuthServerTables.php`,
+`config/Migrations/20261017120000_AddOAuthCodesSubjectIndex.php` and
+`config/Migrations/20261107120000_AddOAuthTokensRotationSeal.php`) there unchanged and run
 `bin/cake migrations migrate` as usual. Do not run both. Later schema changes ship as new migration
 files in the plugin; copy them the same way, and run `bin/cake oauth check`, which tells you when a table
 is out of date.
@@ -76,6 +69,11 @@ is out of date.
 The second file adds an index on `oauth_authorization_codes (subject)`, which revoking a person or one of their
 connections uses to delete the codes they have not exchanged yet. It only adds the index, and does nothing when
 the index exists already.
+
+The third file adds the column `oauth_tokens.rotation_seal` of the core 1.0.0: on a refresh token issued by a
+rotation, the values of its pair encrypted with the rotated token, so that concurrent refreshes with one token all
+get the same pair. It does nothing when the column exists already. A database created by 1.0.0-beta1 needs it:
+run the migrations again after upgrading (`oauth check` fails while the column is missing).
 
 ## CSRF
 
@@ -154,10 +152,10 @@ as above.
 "On the routes of one of your resources" is the rule of the Token authenticator
 ([protecting-apis](protecting-apis.md#where-a-token-works)): both the request path and the static part of the
 template of the route that matched it must be within the resource's paths. Those are the path of the resource
-(`https://example.com/api` is `/api`, matched on segment boundaries: `/api` and `/api/x`, not `/apix`), or the
-list in `OAuthServer.tokenPaths` ([configuration](configuration.md#tokenpaths)) for every resource when you set
-it, or the `$paths` argument of `csrfSkip($request, $paths)`. A resource at the host root
-(`https://example.com`) adds no path by itself: covering every route takes an explicit
+(`https://example.com/api` is `/api`, matched on segment boundaries: `/api` and `/api/x`, not `/apix`), or what
+`OAuthServer.tokenPaths` ([configuration](configuration.md#tokenpaths)) gives it: a list for every resource, or
+a list per resource. The Token authenticators read the same setting, so the two always agree. A resource at the
+host root (`https://example.com`) adds no path by itself: covering every route takes an explicit
 `'tokenPaths' => ['/']`. A route whose template starts with a placeholder (`/{tenant}/account/delete`) is not
 on the routes of `/api`, even for the URL `/api/account/delete`. Paths are compared after the normalisation the
 router applies (each segment URL-decoded on its own, a trailing slash ignored, base directory included). A path
@@ -185,10 +183,10 @@ action, such as `/Users/login` through the fallback routes: plugin, prefix, cont
 and the positional values when the array gives some. Give the login as an array when other routes reach its
 action.
 
-Hosts with their own bearer clients (JWT, API keys) on the resource routes: those requests used to be skipped
-by the previous build and now get CSRF's 403, because only this server's tokens are skipped. Keep skipping them
-in the callback with `OAuthServer::csrfSkip($request) || <your own condition>`. Clients still holding tokens of
-an old `tokenPrefix` get 403 rather than 401.
+Hosts with their own bearer clients (JWT, API keys) on the resource routes: those requests get CSRF's 403,
+because only this server's tokens are skipped. Keep skipping them in the callback with
+`OAuthServer::csrfSkip($request) || <your own condition>`. Clients still holding tokens of an old `tokenPrefix`
+get 403 rather than 401.
 
 Keep session pages out of your resources' paths. With `'tokenPaths' => ['/']` every route is on the routes of
 a resource, so every sign-in form is one: a request without a token or cookies skips the check everywhere except

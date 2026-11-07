@@ -8,9 +8,11 @@ use Cake\Core\Configure;
 use Cake\ORM\Entity;
 use Cake\TestSuite\IntegrationTestTrait;
 use Cake\TestSuite\TestCase;
+use CakeDC\OAuth\Server\Testing\FrozenClock;
 use CakeDC\OAuthServer\OAuthServer;
 use CakeDC\OAuthServer\Test\Support\Fixtures;
 use CakeDC\OAuthServer\TestSuite\OAuthTestTrait;
+use DateTimeImmutable;
 use InvalidArgumentException;
 use LogicException;
 
@@ -141,6 +143,37 @@ class OAuthTestTraitTest extends TestCase
             $this->oauthTokenFor(1, [], 'http://localhost/api');
         } finally {
             Configure::write('OAuthServer', $original);
+        }
+    }
+
+    /**
+     * Tests replace the clock, the metadata transport and the DNS resolver through the trait, never through the
+     * configuration, and get the real ones back after the test.
+     */
+    public function testReplacesTheServicesForOneTest(): void
+    {
+        $clock = new FrozenClock(new DateTimeImmutable('2030-01-02 03:04:05'));
+
+        $this->oauthReplaceServices(clock: $clock);
+
+        $this->assertSame($clock, OAuthServer::server()->clock());
+        $this->oauthRestoreServices();
+        $this->assertNotSame($clock, OAuthServer::server()->clock());
+    }
+
+    public function testTheServicesSettingWasRemoved(): void
+    {
+        Configure::write('OAuthServer.services', ['clock' => new FrozenClock()]);
+
+        try {
+            OAuthServer::reset();
+            OAuthServer::server();
+            $this->fail('The removed setting must be refused.');
+        } catch (InvalidArgumentException $e) {
+            $this->assertStringContainsString('oauthReplaceServices', $e->getMessage());
+        } finally {
+            Configure::delete('OAuthServer.services');
+            OAuthServer::reset();
         }
     }
 }

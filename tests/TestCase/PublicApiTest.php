@@ -3,11 +3,13 @@ declare(strict_types=1);
 
 namespace CakeDC\OAuthServer\Test\TestCase;
 
+use Cake\Routing\Router;
 use Cake\TestSuite\TestCase;
 use CakeDC\OAuthServer\Authenticator\OAuthServerTokenAuthenticator;
 use CakeDC\OAuthServer\Authenticator\TokenAuthenticator;
 use CakeDC\OAuthServer\Authenticator\UsersOneTimeTokenAuthenticator;
 use CakeDC\OAuthServer\Config\PluginConfig;
+use CakeDC\OAuthServer\Controller\OAuthController;
 use CakeDC\OAuthServer\Database\Type\UtcDateTimeType;
 use CakeDC\OAuthServer\Event\CakeEventDispatcher;
 use CakeDC\OAuthServer\Http\RequestPaths;
@@ -26,6 +28,7 @@ use CakeDC\OAuthServer\View\CakeConnectionsRenderer;
 use CakeDC\OAuthServer\View\CakeConsentRenderer;
 use CakeDC\OAuthServer\View\CakeErrorPageRenderer;
 use CakeDC\OAuthServer\View\CakeTemplateRenderer;
+use CakeDC\OAuthServer\View\PageCsp;
 use CakeDC\OAuthServer\View\QuotedName;
 use ReflectionClass;
 use ReflectionMethod;
@@ -42,6 +45,7 @@ class PublicApiTest extends TestCase
             CakeConsentRenderer::class, CakeErrorPageRenderer::class, UsersIntegration::class,
             PluginMessagesLoader::class, UtcDateTimeType::class, RbacPermissionsProvider::class,
             CakeEventDispatcher::class, CakeLogger::class, RequestPaths::class, UsersOneTimeTokenAuthenticator::class,
+            OAuthController::class, PageCsp::class,
         ];
         foreach ($internal as $class) {
             $this->assertStringContainsString('@internal', (string)(new ReflectionClass($class))->getDocComment(), $class);
@@ -68,21 +72,41 @@ class PublicApiTest extends TestCase
         );
     }
 
-    public function testTwoStaticMethodsAreInternal(): void
+    /**
+     * The facade holds the public API only: what the plugin's own code needs lives in internal classes.
+     */
+    public function testTheFacadeHasOnlyPublicMethods(): void
     {
-        foreach (['pageCsp', 'forRequest'] as $method) {
-            $this->assertStringContainsString(
-                '@internal',
-                (string)(new ReflectionMethod(OAuthServer::class, $method))->getDocComment(),
-                $method,
-            );
-        }
-        foreach (['server', 'reset', 'csrfSkip', 'token', 'rbacPermissions'] as $method) {
+        $methods = array_map(
+            fn(ReflectionMethod $method): string => $method->getName(),
+            (new ReflectionClass(OAuthServer::class))->getMethods(ReflectionMethod::IS_PUBLIC),
+        );
+
+        $this->assertEqualsCanonicalizing(['server', 'reset', 'csrfSkip', 'token', 'rbacPermissions'], $methods);
+        foreach ($methods as $method) {
             $this->assertStringNotContainsString(
                 '@internal',
                 (string)(new ReflectionMethod(OAuthServer::class, $method))->getDocComment(),
                 $method,
             );
+        }
+    }
+
+    public function testTheRoutesAreNamed(): void
+    {
+        Router::reload();
+        (new OAuthServerPlugin())->routes(Router::createRouteBuilder('/'));
+        $names = [
+            'oauth.metadata' => '/.well-known/oauth-authorization-server',
+            'oauth.authorize' => '/oauth/authorize',
+            'oauth.token' => '/oauth/token',
+            'oauth.register' => '/oauth/register',
+            'oauth.revoke' => '/oauth/revoke',
+            'oauth.introspect' => '/oauth/introspect',
+            'oauth.connections' => '/oauth/connections',
+        ];
+        foreach ($names as $name => $path) {
+            $this->assertSame($path, Router::url(['_name' => $name]), $name);
         }
     }
 }

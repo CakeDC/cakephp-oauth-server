@@ -564,12 +564,12 @@ class CommandsTest extends TestCase
         $this->assertOutputContains('OAuthServer.csrfCookieName');
     }
 
-    public function testCheckWarnsWhenTheTokenAuthenticatorReadsAnotherHeader(): void
+    public function testCheckFailsWhenTheTokenAuthenticatorSetsTheRemovedHeaderOption(): void
     {
         $output = $this->checkApplication('CakeDC\\OAuthServer\\Test\\Support\\CheckApp\\TokenHeader');
 
-        $this->assertStringContainsString('[WARN] Authenticators: the Token authenticator at', $output);
-        $this->assertStringContainsString('reads the "X-Api-Token" header', $output);
+        $this->assertStringContainsString('[FAIL] Authenticators: the Token authenticator refuses every token', $output);
+        $this->assertStringContainsString('sets the "header" option, which 1.0.0 removed', $output);
     }
 
     public function testCheckWarnsWhenThereIsNoTokenAuthenticator(): void
@@ -713,6 +713,21 @@ class CommandsTest extends TestCase
             'run bin/cake migrations migrate -p CakeDC/OAuthServer, or copy the current plugin migrations into the '
             . 'application (config/Migrations) and run bin/cake migrations migrate',
         );
+    }
+
+    public function testCheckFailsWhenTheRotationSealColumnIsMissing(): void
+    {
+        $connection = ConnectionManager::get('default');
+        $connection->execute('ALTER TABLE oauth_tokens DROP COLUMN rotation_seal');
+        try {
+            $this->exec('oauth check');
+        } finally {
+            $connection->execute('ALTER TABLE oauth_tokens ADD COLUMN rotation_seal TEXT NULL');
+        }
+
+        $this->assertExitError();
+        $this->assertOutputContains('[FAIL] Tables');
+        $this->assertOutputContains('oauth_tokens.rotation_seal');
     }
 
     public function testCheckReportsTheLoggingEngine(): void

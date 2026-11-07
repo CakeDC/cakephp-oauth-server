@@ -84,5 +84,20 @@ class PostsControllerTest extends TestCase
   for the following requests of the test.
 - Tests do not need a rate limit cache: set `'rateLimit' => ['cache' => null]` in the test configuration only (never in production), as the
   plugin's own tests do. Counters would otherwise accumulate across tests in one process.
-- For code that needs a fixed time or a fake metadata fetch, `OAuthServer.services` takes `clock`,
-  `transport` and `dns` replacements; see [configuration](configuration.md#services).
+- For code that needs a fixed time or a fake metadata fetch, replace the services for the test with
+  `oauthReplaceServices()`. The real ones come back after each test (`oauthRestoreServices()` runs as a PHPUnit
+  `#[After]` method):
+
+  ```php
+  use CakeDC\OAuth\Server\Testing\FrozenClock;
+
+  $clock = new FrozenClock();
+  $this->oauthReplaceServices(clock: $clock);
+  $token = $this->oauthTokenFor(1, ['content:read']);
+  $clock->advance(2 * 86400);
+  // the token has expired now
+  ```
+
+  It takes `clock` (a `Psr\Clock\ClockInterface`), `transport` (a
+  `CakeDC\OAuth\Server\Client\Cimd\HttpTransportInterface`) and `dns` (a
+  `CakeDC\OAuth\Server\Client\Cimd\DnsResolverInterface`), and resets the server.

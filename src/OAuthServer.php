@@ -3,12 +3,9 @@ declare(strict_types=1);
 
 namespace CakeDC\OAuthServer;
 
-use Cake\Http\ResponseFactory;
 use Cake\Http\ServerRequest;
-use Cake\Http\StreamFactory;
 use Cake\Routing\Router;
 use CakeDC\OAuth\Server\AuthorizationServer;
-use CakeDC\OAuth\Server\Http\HttpResponder;
 use CakeDC\OAuth\Server\Token\ValidatedToken;
 use CakeDC\OAuthServer\Config\PluginConfig;
 use CakeDC\OAuthServer\Http\RequestPaths;
@@ -24,8 +21,6 @@ use Throwable;
  */
 final class OAuthServer
 {
-    private const CORE_STYLE_SRC = "style-src 'unsafe-inline'";
-
     private static ?AuthorizationServer $server = null;
 
     /**
@@ -36,18 +31,6 @@ final class OAuthServer
     public static function server(): AuthorizationServer
     {
         return self::$server ??= (new ServerFactory(PluginConfig::fromConfigure()))->create();
-    }
-
-    /**
-     * A server whose pages render with $request.
-     *
-     * @internal Used by the plugin's controller; not part of the public API.
-     * @param \Cake\Http\ServerRequest $request The current request.
-     * @return \CakeDC\OAuth\Server\AuthorizationServer
-     */
-    public static function forRequest(ServerRequest $request): AuthorizationServer
-    {
-        return (new ServerFactory(PluginConfig::fromConfigure()))->create($request);
     }
 
     /**
@@ -86,8 +69,9 @@ final class OAuthServer
      * Everything else keeps the check: a session, remember-me or load balancer cookie without a bearer token of this
      * server, another Authorization scheme, another server's token.
      *
-     * The routes of a resource are its token paths: by default the path of the resource, or `OAuthServer.tokenPaths`
-     * for every resource, or $paths. A resource at the host root has no path of its own. Both the request path and
+     * The routes of a resource are its token paths, the ones its Token authenticator accepts the token on:
+     * `OAuthServer.tokenPaths` (a list for every resource, or a map by resource), by default the path of the
+     * resource. A resource at the host root has no path of its own. Both the request path and
      * the static part of the template of the route that matched it must be within those paths (see
      * TokenAuthenticator); a request that was not routed yet (CSRF middleware before RoutingMiddleware) is never
      * skipped there.
@@ -104,14 +88,12 @@ final class OAuthServer
      * (never the token); so is a request without a token whose login page cannot be told.
      *
      * @param \Psr\Http\Message\ServerRequestInterface $request The request.
-     * @param list<string>|null $paths Path prefixes where a bearer token of any declared resource is accepted, when
-     *   the application's Token authenticator uses custom `paths`; null for the configured ones.
      * @return bool
      */
-    public static function csrfSkip(ServerRequestInterface $request, ?array $paths = null): bool
+    public static function csrfSkip(ServerRequestInterface $request): bool
     {
         try {
-            return self::skipsCsrf($request, $paths);
+            return self::skipsCsrf($request);
         } catch (Throwable $e) {
             // Only the resource branches can fail, and they never skip the check then.
             (new CakeLogger())->warning(
@@ -127,10 +109,9 @@ final class OAuthServer
      * csrfSkip(), allowed to throw where it reads the resources or the login page.
      *
      * @param \Psr\Http\Message\ServerRequestInterface $request The request.
-     * @param list<string>|null $paths Path prefixes, or null for the configured ones.
      * @return bool
      */
-    private static function skipsCsrf(ServerRequestInterface $request, ?array $paths): bool
+    private static function skipsCsrf(ServerRequestInterface $request): bool
     {
         $config = PluginConfig::fromConfigure();
         // Where the routes are, whatever the rest of the configuration says.
@@ -153,10 +134,7 @@ final class OAuthServer
         if (!$bearer && !self::carriesNoCredential($request, $config)) {
             return false;
         }
-        if ($paths !== null) {
-            $paths = array_values(array_filter(array_map(RequestPaths::normalize(...), $paths), 'is_string'));
-        }
-        if (!self::onResourceRoutes($request, $config, $paths)) {
+        if (!self::onResourceRoutes($request, $config)) {
             return false;
         }
         if ($bearer) {
@@ -174,18 +152,16 @@ final class OAuthServer
     }
 
     /**
-     * Whether the route that matched $request lies within the token paths of a declared resource ($paths for all of
-     * them when given).
+     * Whether the route that matched $request lies within the token paths of a declared resource.
      *
      * @param \Psr\Http\Message\ServerRequestInterface $request The request.
      * @param \CakeDC\OAuthServer\Config\PluginConfig $config The configuration.
-     * @param list<string>|null $paths Normalized path prefixes, or null for the configured ones.
      * @return bool
      */
-    private static function onResourceRoutes(ServerRequestInterface $request, PluginConfig $config, ?array $paths): bool
+    private static function onResourceRoutes(ServerRequestInterface $request, PluginConfig $config): bool
     {
         foreach ($config->resourcePaths() as $resourcePaths) {
-            if (RequestPaths::routedWithin($request, $paths ?? $resourcePaths)) {
+            if (RequestPaths::routedWithin($request, $resourcePaths)) {
                 return true;
             }
         }
@@ -403,42 +379,6 @@ final class OAuthServer
         }
 
         return $matches[1];
-    }
-
-    /**
-     * The Content-Security-Policy a page needs when its layout is the application's, or null when the
-     * page uses the plugin's own layout (the core's policy is then right as it is).
-     *
-     * The core sets the policy `default-src 'none'; style-src 'unsafe-inline'; ...` on every page. An
-     * application layout normally links stylesheets, images and fonts of the same origin, so this adds
-     * `style-src 'self'`, `img-src 'self' data:` and `font-src 'self'`. It never touches `script-src`
-     * (layout scripts do not run), `frame-ancestors` or `base-uri`. The pages' controller applies the
-     * result with `withHeader('Content-Security-Policy', ...)` after the core built the response.
-     *
-     * @internal Used by the plugin's controller; not part of the public API.
-     * @param bool $connections True for the connections page, false for the consent and error pages.
-     * @return string|null
-     */
-    public static function pageCsp(bool $connections = false): ?string
-    {
-        $config = PluginConfig::fromConfigure();
-        $layout = $connections ? $config->connectionsLayout() : $config->consentLayout();
-        if (!is_string($layout)) {
-            return null;
-        }
-        $core = (new HttpResponder(new ResponseFactory(), new StreamFactory()))
-            ->page('')
-            ->getHeaderLine('Content-Security-Policy');
-        if (!str_contains($core, self::CORE_STYLE_SRC)) {
-            // The core's policy changed shape: keep it rather than guess.
-            return null;
-        }
-
-        return str_replace(
-            self::CORE_STYLE_SRC,
-            "style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'",
-            $core,
-        );
     }
 
     /**

@@ -12,6 +12,7 @@ use CakeDC\OAuthServer\Test\Support\FakeDns;
 use CakeDC\OAuthServer\Test\Support\FakeTransport;
 use CakeDC\OAuthServer\Test\Support\Fixtures;
 use CakeDC\OAuthServer\Test\Support\Html;
+use CakeDC\OAuthServer\TestSuite\OAuthTestTrait;
 
 /**
  * The authorization endpoint through the plugin's pages (RFC 9700 section 4.11.2, RFC 8252 section 8.6): no
@@ -21,6 +22,7 @@ use CakeDC\OAuthServer\Test\Support\Html;
  */
 class AuthorizationFlowTest extends TestCase
 {
+    use OAuthTestTrait;
     use IntegrationTestTrait;
 
     private const VERIFIER = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
@@ -49,7 +51,7 @@ class AuthorizationFlowTest extends TestCase
             'token_endpoint_auth_method' => 'none',
         ]);
         Configure::write('OAuthServer.cimd', ['enabled' => true]);
-        Configure::write('OAuthServer.services', ['transport' => $transport, 'dns' => new FakeDns()]);
+        $this->oauthReplaceServices(transport: $transport, dns: new FakeDns());
         OAuthServer::reset();
     }
 

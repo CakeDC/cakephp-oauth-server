@@ -34,7 +34,7 @@ When `CakeDC/Users` is loaded, `OAuthServerPlugin::bootstrap()` applies
 | Finder | `active` (cakedc/users defines it) |
 | Name on the consent page | `username` (override with `userProvider.displayField`) |
 | Login | `['plugin' => 'CakeDC/Users', 'controller' => 'Users', 'action' => 'login', 'prefix' => false]` (override with `login.url`) |
-| Authenticator | `Auth.Authenticators.OAuthServerToken`, put first, with `className` `CakeDC/OAuthServer.OAuthServerToken` and `skipTwoFactorVerify` `true`. It gets `resource` from `OAuthServer.users.resource` when you set it, and `paths` from `OAuthServer.users.paths`, else `OAuthServer.tokenPaths`, else the path of the resource |
+| Authenticator | `Auth.Authenticators.OAuthServerToken`, put first, with `className` `CakeDC/OAuthServer.OAuthServerToken` and `skipTwoFactorVerify` `true`. It gets `resource` from `OAuthServer.users.resource` when you set it (one identifier or a list), and accepts tokens on the paths `OAuthServer.tokenPaths` gives that resource, else on the path of the resource |
 | One-time login | `Auth.Authenticators.OneTimeToken.className` set to `CakeDC/OAuthServer.UsersOneTimeToken` when it is cakedc/auth's `CakeDC/Auth.OneTimeToken`: the same authenticator, except that it does not read `token` on the plugin's routes ([one-time login links](#one-time-login-links)) |
 | RBAC rules | `Auth.RbacPolicy.adapter.permissions_provider_class` set to `CakeDC\OAuthServer\Integration\RbacPermissionsProvider`, unless your application already set its own provider |
 
@@ -54,12 +54,12 @@ Notes:
   paths, the authenticator is still registered first and refuses every token of this server with 401, and
   `bin/cake oauth check` fails on its `Users integration` line with the setting to fix.
 - Set `OAuthServer.users.resource` to the resource your API routes belong to. Without it the authenticator
-  validates tokens of the default resource. Either way a token works only on the routes of its resource,
+  validates tokens of the default resource. Give a list to protect several resources. Either way a token works only on the routes of its resource,
   whose path and route template are below the resource's path (`/api` for `https://example.com/api`): on
   cakedc/users pages such as `/profile` or `/logout` a request carrying this server's token is refused with
   401 and never reaches the controller. Inside the path,
   checking scopes is your job: `OAuthServer::token($request)->hasScope('content:read')`. A resource at the
-  host root (the default resource included) needs `OAuthServer.users.paths` (or `OAuthServer.tokenPaths`) set explicitly. See
+  host root (the default resource included) needs its paths in `OAuthServer.tokenPaths`. See
   [protecting-apis](protecting-apis.md).
 
 ```php
