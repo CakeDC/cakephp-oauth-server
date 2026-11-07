@@ -45,6 +45,31 @@ class PostsControllerTest extends TestCase
 }
 ```
 
+## The test database
+
+The trait issues real tokens, stored in the plugin's tables (`oauth_clients`, `oauth_tokens`,
+`oauth_authorization_codes`, `oauth_consents`), so the test database needs the plugin's migrations. The
+`tests/bootstrap.php` of the application skeleton runs only the application's own:
+
+```php
+(new Migrator())->run();
+```
+
+Run the plugin's in the same call instead:
+
+```php
+use Migrations\TestSuite\Migrator;
+
+(new Migrator())->runMany([
+    [],
+    ['plugin' => 'CakeDC/OAuthServer'],
+]);
+```
+
+`[]` stands for the application's migrations. If the application uses `cakedc/users`, its migrations go in
+the same list: `['plugin' => 'CakeDC/Users']`. Without the plugin tables, the first token the trait issues
+fails on a missing table.
+
 ## The methods
 
 | Method | Does |

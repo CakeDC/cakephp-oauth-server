@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1 (2026-11-07)
+
+- Docs: `OAuthTestTrait` needs the plugin's tables in the test database. `docs/testing.md` shows how to run
+  the plugin's migrations from `tests/bootstrap.php` with `Migrator::runMany()`.
+
 ## 1.0.0 (2026-11-07)
 
 First stable release. Requires `cakedc/oauth-server` ^1.0; both packages are on Packagist, so
