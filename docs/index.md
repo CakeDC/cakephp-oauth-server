@@ -43,7 +43,7 @@ library `cakedc/oauth-server`, whose documentation covers the OAuth side in dept
 
 ## Public API
 
-The supported surface, which follows semantic versioning from 1.0.0, is: `OAuthServerPlugin`, `OAuthServer`,
+The supported surface, which follows semantic versioning from 1.1.0, is: `OAuthServerPlugin`, `OAuthServer`,
 `TokenAuthenticator` (except `resolve()`, which `oauth check` uses) and `OAuthServerTokenAuthenticator`, `OAuthIdentity`, `OrmStorage`, `OrmUserProvider`,
 `SessionUserContext`, `QuotedName` (prints a client-chosen name in template overrides,
 [pages](pages.md#variables)), the Table and Entity classes (no entity field is mass assignable and the hashes are hidden;

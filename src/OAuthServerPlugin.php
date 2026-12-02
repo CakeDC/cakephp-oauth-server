@@ -150,8 +150,8 @@ class OAuthServerPlugin extends BasePlugin
             try {
                 $routes->connect($path, $defaults, ['_name' => 'oauth.' . $action]);
             } catch (DuplicateNamedRouteException) { // @phpstan-ignore catch.neverThrown (connect() does not declare it)
-                // CakePHP 4 connects the routes for every request and command of a test on top of those already
-                // there, and refuses a name twice before it adds the route.
+                // CakePHP 4 connects the routes of the plugins for every request and command of a test on top of
+                // those already there, and refuses a name twice before it adds the route.
                 $routes->connect($path, $defaults);
             }
         }

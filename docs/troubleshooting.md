@@ -142,7 +142,7 @@ anywhere else the request is refused. Check that:
 Set `OAuthServer.tokenPaths` if your routes live elsewhere
 ([protecting-apis](protecting-apis.md#where-a-token-works)).
 
-## "The `Token` alias has already been loaded"
+## `The "Token" alias has already been loaded`
 
 With `cakedc/users`, load the authenticator as `CakeDC/OAuthServer.OAuthServerToken` (the integration
 does it for you). An authentication collection aliases authenticators by class name without the plugin, so

@@ -11,7 +11,7 @@ class DocsTest extends TestCase
      * A stable release from Packagist: the plugin alone, Composer brings the core. With the constraint of this line,
      * because the other one is for another CakePHP.
      */
-    private const INSTALL = 'composer require cakedc/cakephp-oauth-server:^2.0';
+    private const INSTALL = 'composer require cakedc/cakephp-oauth-server:^1.1';
 
     /**
      * Every Markdown file of the documentation, README first.
@@ -170,6 +170,49 @@ class DocsTest extends TestCase
             $readme,
         );
         $this->assertMatchesRegularExpression('~^\| `2\.x` \| CakePHP 5\.1\.10\+ \| PHP 8\.2\+ \|~m', $readme);
+    }
+
+    /**
+     * What composer.json requires, as README and installation.md tell it.
+     */
+    public function testTheRequirementsAreDocumented(): void
+    {
+        $root = dirname(__DIR__, 2);
+        $require = json_decode((string)file_get_contents($root . '/composer.json'), true)['require'];
+        $this->assertSame('~8.2.0 || ~8.3.0', $require['php']);
+        $this->assertSame('~4.5.12 || ^4.6.5', $require['cakephp/cakephp']);
+        $this->assertSame('^2.11.1', $require['cakephp/authentication']);
+        $this->assertSame('^3.9', $require['cakephp/migrations']);
+        foreach (['/README.md', '/docs/installation.md'] as $page) {
+            $text = (string)preg_replace('/\s+/', ' ', (string)file_get_contents($root . $page));
+            $this->assertStringContainsString('PHP 8.2 or 8.3', $text, $page);
+            $this->assertStringContainsString('CakePHP 4.5.12 or later in 4.5, or 4.6.5 or later', $text, $page);
+            $this->assertStringContainsString('`cakephp/authentication` 2.11.1 or later', $text, $page);
+            $this->assertStringContainsString('`cakephp/migrations` 3.9 or later', $text, $page);
+        }
+    }
+
+    /**
+     * The pages come from the 2.x line by merge: an example that only works on CakePHP 5 must not slip in.
+     *
+     * @dataProvider onlyOnCakePhp5
+     */
+    public function testNoExampleUsesWhatCakePhp4DoesNotHave(string $code): void
+    {
+        $this->assertStringNotContainsString($code, self::docs());
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function onlyOnCakePhp5(): array
+    {
+        $codes = [
+            'SelectQuery', 'orderBy(', 'protected array $', 'public array $', '#[After]', 'BaseMigration',
+            'Cake\\I18n\\DateTime', 'replaceRequest(', 'UsersPlugin', 'cakephp-mcp/blob/2.next-cake5',
+        ];
+
+        return array_combine($codes, array_map(fn(string $code): array => [$code], $codes));
     }
 
     public function testEveryExpectedPageExists(): void

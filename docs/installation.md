@@ -3,18 +3,19 @@
 ## Composer
 
 ```bash
-composer require cakedc/cakephp-oauth-server:^2.0
+composer require cakedc/cakephp-oauth-server:^1.1
 ```
 
-This installs the plugin and the core library `cakedc/oauth-server` (`^1.1`), both from Packagist. The 2.x line is
-for CakePHP 5; a CakePHP 4 application takes 1.x (`^1.1`), see the table in the
+This installs the plugin and the core library `cakedc/oauth-server` (`^1.1`), both from Packagist. The 1.x line is
+for CakePHP 4; a CakePHP 5 application takes 2.x (`^2.0`), see the table in the
 [README](../README.md#versions).
 
-The plugin needs PHP 8.2+, CakePHP 5.1.10 or later, `cakephp/authentication` 3.3.6 or later and
-`cakephp/migrations` 4 or 5.
+The plugin needs PHP 8.2 or 8.3, CakePHP 4.5.12 or later in 4.5, or 4.6.5 or later, `cakephp/authentication` 2.11.1 or
+later and `cakephp/migrations` 3.9 or later. PHP stops at 8.3 because CakePHP 4 needs `laminas/laminas-diactoros` 2.x,
+and no 2.x release installs on PHP 8.4.
 
-Those floors are the oldest releases without published security advisories. Earlier CakePHP 5 releases and
-`cakephp/authentication` before 3.3.6 have advisories, and Composer refuses to install them by default; one of
+Those floors are the oldest releases without published security advisories. Earlier CakePHP 4 releases and
+`cakephp/authentication` before 2.11.1 have advisories, and Composer refuses to install them by default; one of
 them is an open redirect through the `redirect` parameter of the login (PKSA-bz6x-t8z8-r26p), which is exactly
 how the consent page sends an anonymous person to sign in and back. So the plugin does not declare support for
 them.
@@ -84,7 +85,7 @@ If all of your application's migrations live in `config/Migrations/`, copy the p
 `config/Migrations/20261107120000_AddOAuthTokensRotationSeal.php`) there unchanged and run
 `bin/cake migrations migrate` as usual. Do not run both. Later schema changes ship as new migration
 files in the plugin; copy them the same way, and run `bin/cake oauth check`, which tells you when a table
-is out of date. The files read `OAuthServer.tablePrefix`; copies made before 2.0.0 do not, and always use `oauth_`.
+is out of date. The copies read `OAuthServer.tablePrefix` like the originals.
 
 The second file adds an index on `oauth_authorization_codes (subject)`, which revoking a person or one of their
 connections uses to delete the codes they have not exchanged yet. It only adds the index, and does nothing when

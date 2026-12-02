@@ -71,7 +71,7 @@ class Application extends BaseApplication implements
     public function routes(RouteBuilder $routes): void
     {
         $routes->scope('/', function (RouteBuilder $builder): void {
-            // CakePHP 4 connects the routes for every request of a test and refuses a name twice.
+            // CakePHP 4 runs this for every request of a test and refuses a name twice.
             $named = isset(Router::getRouteCollection()->named()['login']);
             $builder->connect(
                 '/login',

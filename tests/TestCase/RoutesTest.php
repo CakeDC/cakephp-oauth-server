@@ -13,8 +13,8 @@ use CakeDC\OAuthServer\Test\Support\ConsoleTestTrait;
 use CakeDC\OAuthServer\Test\Support\Fixtures;
 
 /**
- * CakePHP 4 connects the routes again for every request and command of a test, on top of those already there, and
- * refuses a name that exists. An application that installs the plugin must not notice.
+ * CakePHP 4 connects the routes of the plugins again for every request and command of a test, on top of those already
+ * there, and refuses a name that exists. An application that installs the plugin must not notice.
  */
 class RoutesTest extends TestCase
 {
@@ -27,12 +27,10 @@ class RoutesTest extends TestCase
     {
         parent::setUp();
         OAuthServer::reset();
-        Router::reload();
     }
 
     protected function tearDown(): void
     {
-        Router::reload();
         OAuthServer::reset();
         parent::tearDown();
     }

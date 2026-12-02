@@ -18,7 +18,7 @@ class PostsControllerTest extends TestCase
     use IntegrationTestTrait;
     use OAuthTestTrait;
 
-    protected array $fixtures = ['app.Users'];
+    protected $fixtures = ['app.Users'];
 
     protected function setUp(): void
     {
@@ -103,6 +103,17 @@ A test should not change it: the tables would not follow.
 - The header applies to the **next request only**: IntegrationTestTrait clears request headers after
   sending. Call `withOAuthToken()` or `actAsOAuth()` again before each request. A second call replaces the
   token instead of sending two `Authorization` values.
+- Other headers go first: on CakePHP 4 `configRequest()` replaces the headers set before it, the token included,
+  while `withOAuthToken()` keeps them.
+
+  ```php
+  $this->configRequest(['headers' => ['Accept' => 'application/json']]);
+  $this->withOAuthToken($token);
+  $this->get('/api/posts');
+  ```
+
+- A test can make several requests. CakePHP 4 connects the routes of the plugins again for each one and refuses a
+  route name twice; the plugin allows for it.
 - The configuration is read when a token is issued, but the application under test builds its server from
   `OAuthServer::server()`, which is cached. Call `OAuthServer::reset()` after changing the `OAuthServer`
   configuration inside a test (and in `setUp()` as shown).
@@ -116,7 +127,7 @@ A test should not change it: the tables would not follow.
   plugin's own tests do. Counters would otherwise accumulate across tests in one process.
 - For code that needs a fixed time or a fake metadata fetch, replace the services for the test with
   `oauthReplaceServices()`. The real ones come back after each test (`oauthRestoreServices()` runs as a PHPUnit
-  `#[After]` method):
+  `@after` method):
 
   ```php
   use CakeDC\OAuth\Server\Testing\FrozenClock;

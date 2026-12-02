@@ -1,6 +1,6 @@
 # Using it with cakedc/users
 
-With [cakedc/users](https://github.com/CakeDC/users) the plugin needs almost no setup: the users table,
+With [cakedc/users](https://github.com/CakeDC/users) 11 the plugin needs almost no setup: the users table,
 the login, two-factor and social login, and the RBAC rules are picked up for you.
 
 ## Plugin order
@@ -38,7 +38,7 @@ Notes:
 
 - The authenticator class is `OAuthServerToken`, not `Token`, because an authentication collection aliases
   authenticators by class name and cakedc/users already has a `Token` authenticator. Loading the plugin's
-  `CakeDC/OAuthServer.Token` next to it fails with "The `Token` alias has already been loaded". Use
+  `CakeDC/OAuthServer.Token` next to it fails with `The "Token" alias has already been loaded`. Use
   `OAuthServerToken` with cakedc/users and `Token` otherwise. They are the same class.
 - The authenticator is added first so a session cookie sent along with a revoked or made up bearer token
   cannot make the request run as the session user. Keep it first: `OAuthServer::csrfSkip()` skips CSRF for
