@@ -6,8 +6,6 @@ namespace CakeDC\OAuthServer\Test\TestCase\Controller;
 use Cake\Cache\Cache;
 use Cake\Core\Configure;
 use Cake\Http\Middleware\CsrfProtectionMiddleware;
-use Cake\Http\ResponseFactory;
-use Cake\Http\StreamFactory;
 use Cake\Log\Engine\ArrayLog;
 use Cake\Log\Log;
 use Cake\ORM\TableRegistry;
@@ -24,6 +22,8 @@ use CakeDC\OAuthServer\OAuthServerPlugin;
 use CakeDC\OAuthServer\Test\Support\BrokenCacheEngine;
 use CakeDC\OAuthServer\Test\Support\Fixtures;
 use CakeDC\OAuthServer\Test\Support\Html;
+use Laminas\Diactoros\ResponseFactory;
+use Laminas\Diactoros\StreamFactory;
 
 class OAuthControllerTest extends TestCase
 {
@@ -31,7 +31,7 @@ class OAuthControllerTest extends TestCase
 
     private const VERIFIER = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
 
-    protected array $fixtures = Fixtures::ALL;
+    protected $fixtures = Fixtures::ALL;
 
     private Client $client;
 
@@ -535,7 +535,8 @@ class OAuthControllerTest extends TestCase
         Cache::clear('default');
         $this->configure(['rateLimit' => ['cache' => 'default', 'token' => [1, 60]]]);
         $send = function (string $address, array $headers = []): void {
-            $this->replaceRequest([
+            $this->_request = [];
+            $this->configRequest([
                 'headers' => ['Content-Type' => 'application/x-www-form-urlencoded'] + $headers,
                 'environment' => ['REMOTE_ADDR' => $address],
             ]);

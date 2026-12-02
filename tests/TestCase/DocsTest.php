@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace CakeDC\OAuthServer\Test\TestCase;
 
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 class DocsTest extends TestCase
@@ -117,7 +116,9 @@ class DocsTest extends TestCase
         return $cases;
     }
 
-    #[DataProvider('mustBeDocumented')]
+    /**
+     * @dataProvider mustBeDocumented
+     */
     public function testIsDocumented(string $page, string $item): void
     {
         $text = (string)file_get_contents(dirname(__DIR__, 2) . '/docs/' . $page);
@@ -137,7 +138,9 @@ class DocsTest extends TestCase
         return $pages;
     }
 
-    #[DataProvider('pages')]
+    /**
+     * @dataProvider pages
+     */
     public function testEveryPageIsLinkedFromTheReadmeAndTheIndex(string $page): void
     {
         $root = dirname(__DIR__, 2);

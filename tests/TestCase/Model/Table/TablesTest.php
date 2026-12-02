@@ -7,7 +7,7 @@ use Cake\Database\Connection;
 use Cake\Database\Driver\Mysql;
 use Cake\Database\Driver\Postgres;
 use Cake\Datasource\ConnectionManager;
-use Cake\I18n\DateTime;
+use Cake\I18n\FrozenTime;
 use Cake\TestSuite\TestCase;
 use CakeDC\OAuthServer\Model\Table\OauthClientsTable;
 use CakeDC\OAuthServer\Test\Support\TableNames;
@@ -220,7 +220,7 @@ class TablesTest extends TestCase
         /** @var \CakeDC\OAuthServer\Model\Table\OauthClientsTable $clients */
         $clients = $this->getTableLocator()->get('CakeDC/OAuthServer.OauthClients');
         $this->assertInstanceOf(OauthClientsTable::class, $clients);
-        $now = new DateTime('2026-01-01 00:00:00');
+        $now = new FrozenTime('2026-01-01 00:00:00');
         $entity = $clients->newEmptyEntity();
         $clients->patchEntity($entity, [
             'id' => '6f1c2f0a-0000-4000-8000-000000000001',

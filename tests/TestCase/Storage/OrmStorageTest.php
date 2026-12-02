@@ -50,10 +50,10 @@ class OrmStorageTest extends StorageContractTestCase
         $storage = $this->createStorage();
         $client = $this->makeClient();
         $storage->saveClient($client);
-        $driver = $this->fetchTable('CakeDC/OAuthServer.OauthTokens')->getConnection()->getDriver();
+        $connection = $this->fetchTable('CakeDC/OAuthServer.OauthTokens')->getConnection();
         $log = new ArrayLog();
-        $driver->setLogger($log);
-        $driver->enableQueryLogging();
+        $connection->setLogger($log);
+        $connection->enableQueryLogging();
         try {
             foreach (["\xFF\xFE", 'not-a-uuid', '', strtoupper($client->id) . 'x', $client->id . "\n", "' OR '1'='1"] as $id) {
                 $this->assertNull($storage->findClientById($id), bin2hex($id));
@@ -65,7 +65,7 @@ class OrmStorageTest extends StorageContractTestCase
             $this->assertNotNull($storage->findClientById($client->id));
             $this->assertNotSame([], $log->read());
         } finally {
-            $driver->disableQueryLogging();
+            $connection->disableQueryLogging();
         }
     }
 

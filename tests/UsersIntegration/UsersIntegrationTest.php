@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace CakeDC\OAuthServer\Test\UsersIntegration;
 
 use Cake\Console\ConsoleIo;
-use Cake\Console\TestSuite\ConsoleIntegrationTestTrait;
 use Cake\Console\TestSuite\StubConsoleOutput;
 use Cake\Core\Configure;
 use Cake\Core\Plugin;
@@ -20,13 +19,14 @@ use CakeDC\OAuthServer\Integration\RbacPermissionsProvider;
 use CakeDC\OAuthServer\Integration\UsersIntegration;
 use CakeDC\OAuthServer\OAuthServer;
 use CakeDC\OAuthServer\OAuthServerPlugin;
+use CakeDC\OAuthServer\Test\Support\ConsoleTestTrait;
 use CakeDC\OAuthServer\Test\Support\Html;
 use CakeDC\OAuthServer\TestSuite\OAuthTestTrait;
 use UsersTestApp\Application;
 
 class UsersIntegrationTest extends TestCase
 {
-    use ConsoleIntegrationTestTrait;
+    use ConsoleTestTrait;
     use IntegrationTestTrait;
     use OAuthTestTrait;
 

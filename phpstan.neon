@@ -4,5 +4,14 @@ parameters:
         - src/
         # Analyses OAuthTestTrait, which PHPStan only checks through a class using it.
         - tests/TestCase/TestSuite/OAuthTestTraitTest.php
+    ignoreErrors:
+        # cakephp/authentication 2 says that an identity has integer keys; its fields are strings.
+        -
+            identifier: offsetAccess.notFound
+            path: src/Identity/OAuthIdentity.php
+        -
+            identifier: argument.type
+            path: src/Identity/OAuthIdentity.php
+            message: '#offsetExists\(\) expects int, string given#'
     bootstrapFiles:
         - tests/phpstan_bootstrap.php

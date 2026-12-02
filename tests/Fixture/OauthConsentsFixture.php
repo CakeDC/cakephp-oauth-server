@@ -8,7 +8,7 @@ use CakeDC\OAuthServer\Test\Support\TableNames;
 
 class OauthConsentsFixture extends TestFixture
 {
-    public array $records = [];
+    public $records = [];
 
     public function init(): void
     {

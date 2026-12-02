@@ -4,9 +4,7 @@ declare(strict_types=1);
 namespace CakeDC\OAuthServer\Server;
 
 use Cake\Cache\Cache;
-use Cake\Http\ResponseFactory;
 use Cake\Http\ServerRequest;
-use Cake\Http\StreamFactory;
 use CakeDC\OAuth\Server\AuthorizationServer;
 use CakeDC\OAuth\Server\Client\Cimd\DnsResolverInterface;
 use CakeDC\OAuth\Server\Client\Cimd\HttpTransportInterface;
@@ -22,6 +20,8 @@ use CakeDC\OAuthServer\View\CakeConnectionsRenderer;
 use CakeDC\OAuthServer\View\CakeConsentRenderer;
 use CakeDC\OAuthServer\View\CakeErrorPageRenderer;
 use InvalidArgumentException;
+use Laminas\Diactoros\ResponseFactory;
+use Laminas\Diactoros\StreamFactory;
 use Psr\Clock\ClockInterface;
 use Psr\Http\Message\ServerRequestInterface;
 

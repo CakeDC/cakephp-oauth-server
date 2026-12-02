@@ -27,7 +27,7 @@ class CustomKeyUsersTest extends TestCase
 
     private const VERIFIER = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
 
-    protected array $fixtures = [
+    protected $fixtures = [
         'plugin.CakeDC/OAuthServer.OauthClients',
         'plugin.CakeDC/OAuthServer.OauthAuthorizationCodes',
         'plugin.CakeDC/OAuthServer.OauthTokens',

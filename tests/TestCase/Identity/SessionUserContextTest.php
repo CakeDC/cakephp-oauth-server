@@ -31,7 +31,7 @@ use Psr\Http\Message\ServerRequestInterface;
 
 class SessionUserContextTest extends TestCase
 {
-    protected array $fixtures = ['plugin.CakeDC/OAuthServer.Users'];
+    protected $fixtures = ['plugin.CakeDC/OAuthServer.Users'];
 
     protected function tearDown(): void
     {

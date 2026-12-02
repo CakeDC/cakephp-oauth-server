@@ -5,7 +5,6 @@ namespace CakeDC\OAuthServer\Test\TestCase\Command;
 
 use Cake\Cache\Cache;
 use Cake\Console\ConsoleIo;
-use Cake\Console\TestSuite\ConsoleIntegrationTestTrait;
 use Cake\Console\TestSuite\StubConsoleOutput;
 use Cake\Core\Configure;
 use Cake\Database\Driver\Mysql;
@@ -23,14 +22,15 @@ use CakeDC\OAuth\Server\Support\Uuid;
 use CakeDC\OAuth\Server\Token\TokenGenerator;
 use CakeDC\OAuthServer\Command\OAuthCheckCommand;
 use CakeDC\OAuthServer\OAuthServer;
+use CakeDC\OAuthServer\Test\Support\ConsoleTestTrait;
 use CakeDC\OAuthServer\Test\Support\Fixtures;
 use CakeDC\OAuthServer\Test\Support\TableNames;
 
 class CommandsTest extends TestCase
 {
-    use ConsoleIntegrationTestTrait;
+    use ConsoleTestTrait;
 
-    protected array $fixtures = Fixtures::ALL;
+    protected $fixtures = Fixtures::ALL;
 
     protected function setUp(): void
     {

@@ -16,10 +16,10 @@ class OauthToken extends Entity
     /**
      * @var array<string, bool>
      */
-    protected array $_accessible = ['*' => false];
+    protected $_accessible = ['*' => false];
 
     /**
      * @var list<string>
      */
-    protected array $_hidden = ['token_hash', 'rotation_seal'];
+    protected $_hidden = ['token_hash', 'rotation_seal'];
 }

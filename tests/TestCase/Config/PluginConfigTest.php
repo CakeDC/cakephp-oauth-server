@@ -10,7 +10,6 @@ use CakeDC\OAuth\Server\Config\ServerConfig;
 use CakeDC\OAuthServer\Config\PluginConfig;
 use CakeDC\OAuthServer\Identity\OrmUserProvider;
 use InvalidArgumentException;
-use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionProperty;
 
 class PluginConfigTest extends TestCase
@@ -80,7 +79,9 @@ class PluginConfigTest extends TestCase
         $this->assertSame('acme_', $config->tablePrefix());
     }
 
-    #[DataProvider('invalidTablePrefixes')]
+    /**
+     * @dataProvider invalidTablePrefixes
+     */
     public function testAnInvalidTablePrefixIsRefused(mixed $prefix): void
     {
         $this->expectException(InvalidArgumentException::class);
