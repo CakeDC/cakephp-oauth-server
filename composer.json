@@ -1,6 +1,6 @@
 {
     "name": "cakedc/cakephp-oauth-server",
-    "description": "OAuth 2.1 authorization server for CakePHP 5: sign in with your application's login, consent and connections pages, CIMD, dynamic registration, personal tokens. Built on cakedc/oauth-server.",
+    "description": "OAuth 2.1 authorization server for CakePHP 4: sign in with your application's login, consent and connections pages, CIMD, dynamic registration, personal tokens. Built on cakedc/oauth-server.",
     "type": "cakephp-plugin",
     "license": "MIT",
     "keywords": ["cakephp", "oauth", "oauth2", "oauth-2.1", "authorization-server", "mcp"],

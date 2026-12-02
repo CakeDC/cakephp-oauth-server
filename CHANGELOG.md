@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.1.0 (2026-12-02)
+
+The CakePHP 4 release of 2.0.0. From now on 1.x is the plugin for CakePHP 4 and 2.x the one for CakePHP 5, as in
+`cakedc/cakephp-mcp`. 1.0.0 and 1.0.1 were for CakePHP 5: that line goes on as 2.x. Require `^1.1` on CakePHP 4; a
+CakePHP 5 application stays on 1.0.1 until it requires `^2.0`.
+
+- Everything in 2.0.0, with the same settings, commands, route names, events and migrations, `OAuthServer.tablePrefix`
+  included.
+- Requires PHP 8.2 or 8.3, CakePHP 4.5.12 or later in 4.5, or 4.6.5 or later, `cakephp/authentication` ^2.11.1,
+  `cakephp/migrations` ^3.9, `laminas/laminas-diactoros` ^2.2 and `cakedc/oauth-server` ^1.1. The floors are the oldest
+  releases without a published security advisory. PHP 8.4 has to wait for CakePHP 5: no `laminas/laminas-diactoros` 2.x
+  installs there.
+- Works with `cakedc/users` 11 as it does with 16 on CakePHP 5. `OAuthIdentity` has a `toArray()` with the person's own
+  data, which `cakedc/auth` 7 asks every identity for; nothing about the token is in it.
+- Not in it: `CakeDC/OAuthServer.UsersOneTimeToken`, the guard for the one-time login links of `cakedc/auth`, which has
+  none on CakePHP 4.
+- The routes can be connected any number of times in one process, as CakePHP 4 does with the routes of the plugins
+  between the requests of a test. A
+  name your application already uses stays with it.
+- The log file of the `oauth` scope follows the CakePHP 4 scopes: the plugin adds it when every engine has
+  `'scopes' => false`, as in the application skeleton, and not when one takes every message (`[]`, `null`, no `scopes`,
+  or a logger that is not a Cake engine).
+
+The entries below are the history of the 2.x line (CakePHP 5), kept for reference.
+
 ## 2.0.0 (2026-12-02)
 
 The 2.x line is 1.0.1 with a new number, so that 1.x is CakePHP 4 and 2.x is CakePHP 5, as in `cakedc/cakephp-mcp`.
