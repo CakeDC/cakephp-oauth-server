@@ -3,10 +3,12 @@
 ## Composer
 
 ```bash
-composer require cakedc/cakephp-oauth-server
+composer require cakedc/cakephp-oauth-server:^2.0
 ```
 
-This installs the plugin and the core library `cakedc/oauth-server` (`^1.0`), both from Packagist.
+This installs the plugin and the core library `cakedc/oauth-server` (`^1.1`), both from Packagist. The 2.x line is
+for CakePHP 5; a CakePHP 4 application takes 1.x (`^1.1`), see the table in the
+[README](../README.md#versions).
 
 The plugin needs PHP 8.2+, CakePHP 5.1.10 or later, `cakephp/authentication` 3.3.6 or later and
 `cakephp/migrations` 4 or 5.
@@ -58,13 +60,32 @@ with the same shape as the core's `schema/*.sql`: ids are `CHAR(36)`, `oauth_tok
 `family_started_at`, and on MySQL and MariaDB the tables use `utf8mb4_bin` so subjects compare case
 sensitively. See [deployment](deployment.md#database).
 
+### If your application has an `oauth_clients` table
+
+The names start with `oauth_` by default, and an application that signs people in with other services may have a
+table with one of them. The migration then stops before creating anything, with a message that names the table. Give
+the plugin another prefix and migrate again:
+
+```php
+// config/app_local.php
+'OAuthServer' => [
+    'tablePrefix' => 'oauth_server_',
+],
+```
+
+That creates `oauth_server_clients`, `oauth_server_authorization_codes`, `oauth_server_tokens` and
+`oauth_server_consents`. Set it before the first migration: it does not rename tables that exist. The rules are in
+[configuration](configuration.md#tableprefix).
+
+### Copying the migrations
+
 If all of your application's migrations live in `config/Migrations/`, copy the plugin's files
 (`config/Migrations/20261016120000_CreateOAuthServerTables.php`,
 `config/Migrations/20261017120000_AddOAuthCodesSubjectIndex.php` and
 `config/Migrations/20261107120000_AddOAuthTokensRotationSeal.php`) there unchanged and run
 `bin/cake migrations migrate` as usual. Do not run both. Later schema changes ship as new migration
 files in the plugin; copy them the same way, and run `bin/cake oauth check`, which tells you when a table
-is out of date.
+is out of date. The files read `OAuthServer.tablePrefix`; copies made before 2.0.0 do not, and always use `oauth_`.
 
 The second file adds an index on `oauth_authorization_codes (subject)`, which revoking a person or one of their
 connections uses to delete the codes they have not exchanged yet. It only adds the index, and does nothing when

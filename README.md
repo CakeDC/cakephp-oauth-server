@@ -13,6 +13,17 @@ the pages, console commands, events on Cake's event manager and a test trait. Th
 endpoint reference, the security model and the client setup guides live in the core's documentation, and
 this documentation links to them instead of repeating them.
 
+## Versions
+
+| Plugin | CakePHP | PHP | Branch |
+| --- | --- | --- | --- |
+| `1.x` | CakePHP 4.5.12+ / 4.6.5+ | PHP 8.2 and 8.3 | [1.next-cake4](https://github.com/CakeDC/cakephp-oauth-server/tree/1.next-cake4) |
+| `2.x` | CakePHP 5.1.10+ | PHP 8.2+ | [2.next-cake5](https://github.com/CakeDC/cakephp-oauth-server/tree/2.next-cake5) |
+
+1.0.0 and 1.0.1 were for CakePHP 5; their next release is 2.0.0. Both lines have the same features and settings,
+except the [one-time login links](docs/cakedc-users.md#one-time-login-links) of `cakedc/auth`, which has none on
+CakePHP 4.
+
 ## Requirements
 
 - PHP 8.2 or later
@@ -33,7 +44,7 @@ through.
 1. Install the plugin. Composer installs the core with it.
 
    ```bash
-   composer require cakedc/cakephp-oauth-server
+   composer require cakedc/cakephp-oauth-server:^2.0
    ```
 
 2. Load it in `src/Application.php`.
@@ -51,6 +62,9 @@ through.
    ```bash
    bin/cake migrations migrate -p CakeDC/OAuthServer
    ```
+
+   They are called `oauth_clients`, `oauth_tokens` and so on. If your application has tables with those names, set
+   [`tablePrefix`](docs/configuration.md#tableprefix) first.
 
 4. Declare the resource you protect, in `config/app_local.php` (one resource is enough to start). The issuer
    defaults to `App.fullBaseUrl` and the secret is derived from `Security.salt`.

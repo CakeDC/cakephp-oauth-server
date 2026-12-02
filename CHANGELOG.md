@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.0.0 (2026-12-02)
+
+The 2.x line is 1.0.1 with a new number, so that 1.x is CakePHP 4 and 2.x is CakePHP 5, as in `cakedc/cakephp-mcp`.
+On CakePHP 5, change the constraint of `cakedc/cakephp-oauth-server` in your `composer.json` to `^2.0`: with `^1.0`
+you stay on 1.0.1. Nothing else breaks. CakePHP 4 applications use 1.1.0 or later.
+
+- New setting `OAuthServer.tablePrefix`, default `oauth_`: what the names of the plugin's tables, indexes and foreign
+  keys start with, for an application that already has an `oauth_clients` table. Set it before the first migration;
+  changing it later renames nothing, and `oauth check` then says which tables are missing.
+- The first migration stops before creating anything when one of its tables exists, and names the setting to change
+  instead of showing the database's error. With the default prefix the migrations create what they created before.
+- Requires `cakedc/oauth-server` ^1.1. If you run the core's `StorageContractTestCase` on a storage of your own, its
+  `at()` is now `instant()`.
+
 ## 1.0.1 (2026-11-07)
 
 - Docs: `OAuthTestTrait` needs the plugin's tables in the test database. `docs/testing.md` shows how to run

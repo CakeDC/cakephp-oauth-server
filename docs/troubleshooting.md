@@ -99,6 +99,13 @@ without a query; http works on localhost only. The message names the setting to 
 `bin/cake oauth check` and in the `oauth` log; the OAuth endpoints answer 503 until it is fixed, while the rest of
 the application keeps working.
 
+## "The table "oauth_clients" already exists"
+
+The migration found a table with the name of one of its own and created nothing. When the table is your
+application's, set [`OAuthServer.tablePrefix`](configuration.md#tableprefix) to another prefix and migrate again.
+When it is the plugin's, because you copied its migrations into your application, run `bin/cake migrations migrate`
+without `-p`: use one of the two ways, never both ([installation](installation.md#copying-the-migrations)).
+
 ## 503 on every OAuth endpoint, or 401 for every token
 
 The `OAuthServer` configuration is invalid (an unknown key, a wrong type, a resource declared with a string, a
@@ -185,7 +192,7 @@ See the table in [commands](commands.md#oauth-check). The ones that most often f
 | --- | --- |
 | `Secret` | `OAuthServer.secret` shorter than 32 characters, or no usable `Security.salt` |
 | `Configuration` | An invalid `OAuthServer` setting; the message names it |
-| `Tables` | The migrations were not run (`bin/cake migrations migrate -p CakeDC/OAuthServer`, or copies among your application's migrations and `bin/cake migrations migrate`), or an old copy was (a missing column or unique key); copy the current files. The line names the connection of the plugin's tables, which is where it looks |
+| `Tables` | The migrations were not run (`bin/cake migrations migrate -p CakeDC/OAuthServer`, or copies among your application's migrations and `bin/cake migrations migrate`), or an old copy was (a missing column or unique key); copy the current files. Or `OAuthServer.tablePrefix` was changed after migrating, which renames nothing. The line names the connection of the plugin's tables, which is where it looks |
 | `Users` | The users table has no `active` finder; add `findActive()` or set `userProvider.finder` |
 | `Routes` | A route of your application connected before the plugin's takes `<prefix>/token` |
 | `Middleware` | `CsrfProtectionMiddleware` or `AuthenticationMiddleware` runs before `RoutingMiddleware`, where the routes of a resource cannot be told apart (it fails when a Token authenticator is loaded) |

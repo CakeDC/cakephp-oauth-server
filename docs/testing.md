@@ -70,6 +70,10 @@ use Migrations\TestSuite\Migrator;
 the same list: `['plugin' => 'CakeDC/Users']`. Without the plugin tables, the first token the trait issues
 fails on a missing table.
 
+With [`OAuthServer.tablePrefix`](configuration.md#tableprefix) the tables of the test database have that prefix too,
+so the setting has to be loaded before the migrator runs. It is when it lives in your application's configuration.
+A test should not change it: the tables would not follow.
+
 ## The methods
 
 | Method | Does |
