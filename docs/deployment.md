@@ -57,6 +57,10 @@ everybody behind that proxy shares one counter. Earlier releases, all of 4.5 inc
 headers of a client that reaches the application directly are believed too, so a forged `X-Forwarded-For` would
 dodge the limits. Firewall the application so that only your proxies can reach it.
 
+The address counted is the last one in `X-Forwarded-For` that is not in the list, because each proxy adds the one it
+was called from at the end; what a client writes in the header comes before and is ignored. The plugin works it out
+itself, the same way on every CakePHP release.
+
 When the request has no address at all (CLI, integration tests) the plugin counts it as `unknown`.
 
 ## The rate limit cache

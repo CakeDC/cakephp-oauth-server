@@ -20,6 +20,7 @@ use CakeDC\OAuth\Server\Grant\Consent;
 use CakeDC\OAuth\Server\Maintenance\PruneResult;
 use CakeDC\OAuth\Server\Owner\SubjectType;
 use CakeDC\OAuth\Server\Storage\StorageInterface;
+use CakeDC\OAuth\Server\Support\Deadlock;
 use CakeDC\OAuth\Server\Token\Token;
 use CakeDC\OAuth\Server\Token\TokenGenerator;
 use CakeDC\OAuth\Server\Token\TokenType;
@@ -584,10 +585,12 @@ final class OrmStorage implements StorageInterface
      */
     private function revokeWhere(array $conditions, DateTimeImmutable $at): int
     {
-        return $this->tokens()->updateAll(
+        $tokens = $this->tokens();
+
+        return Deadlock::retry(fn(): int => $tokens->updateAll(
             ['revoked_at' => $at, 'modified' => $at],
             $conditions + ['revoked_at IS' => null],
-        );
+        ), $tokens->getConnection()->inTransaction());
     }
 
     /**

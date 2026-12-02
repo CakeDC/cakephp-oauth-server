@@ -68,7 +68,21 @@ consent page sends people through.
    They are called `oauth_clients`, `oauth_tokens` and so on. If your application has tables with those names, set
    [`tablePrefix`](docs/configuration.md#tableprefix) first.
 
-4. Declare the resource you protect, in `config/app_local.php` (one resource is enough to start). The issuer
+4. Say who may use it: the plugin looks people up with the finder `active` of your users table, so that a
+   deactivated person loses access at once. `cakedc/users` has it. Otherwise add it
+   ([users](docs/users.md) explains it and the other settings).
+
+   ```php
+   // src/Model/Table/UsersTable.php
+   use Cake\ORM\Query\SelectQuery;
+
+   public function findActive(SelectQuery $query): SelectQuery
+   {
+       return $query->where([$this->aliasField('active') => true]);
+   }
+   ```
+
+5. Declare the resource you protect, in `config/app_local.php` (one resource is enough to start). The issuer
    defaults to `App.fullBaseUrl` and the secret is derived from `Security.salt`.
 
    ```php
@@ -89,7 +103,7 @@ consent page sends people through.
    ];
    ```
 
-5. Let OAuth clients call the token endpoints, and API and MCP clients call your resources' routes, without a CSRF token (on those routes a request is skipped when it carries a bearer token of this server, or no credential at all; the CSRF cookie does not count, see [installation](docs/installation.md#csrf)). In `Application::middleware()`, after `RoutingMiddleware`, with the Token authenticator loaded before the session one:
+6. Let OAuth clients call the token endpoints, and API and MCP clients call your resources' routes, without a CSRF token (on those routes a request is skipped when it carries a bearer token of this server, or no credential at all; the CSRF cookie does not count, see [installation](docs/installation.md#csrf)). In `Application::middleware()`, after `RoutingMiddleware`, with the Token authenticator loaded before the session one:
 
    ```php
    use CakeDC\OAuthServer\OAuthServer;
@@ -101,7 +115,7 @@ consent page sends people through.
    $middlewareQueue->add($csrf);
    ```
 
-6. Check the setup.
+7. Check the setup.
 
    ```bash
    bin/cake oauth check
@@ -109,7 +123,7 @@ consent page sends people through.
 
    No line may say `FAIL`. A `WARN` is a hint (for example, that the secret is derived from `Security.salt`).
 
-7. Connect a client. The metadata document is at `https://example.com/.well-known/oauth-authorization-server`.
+8. Connect a client. The metadata document is at `https://example.com/.well-known/oauth-authorization-server`.
    To connect Claude, follow [clients](https://github.com/CakeDC/oauth-server/blob/1.x/docs/clients.md) in
    the core documentation. Protect your MCP endpoint or API as described in
    [protecting-apis](docs/protecting-apis.md) and [mcp](docs/mcp.md).

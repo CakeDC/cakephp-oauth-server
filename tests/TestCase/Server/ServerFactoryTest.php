@@ -10,6 +10,7 @@ use CakeDC\OAuthServer\Identity\OrmUserProvider;
 use CakeDC\OAuthServer\Server\ServerFactory;
 use CakeDC\OAuthServer\Test\Support\StubUserProvider;
 use InvalidArgumentException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use stdClass;
 
 class ServerFactoryTest extends TestCase
@@ -76,6 +77,45 @@ class ServerFactoryTest extends TestCase
     {
         $this->assertSame('unknown', ServerFactory::clientIp(new ServerRequest()));
         $request = new ServerRequest(['environment' => ['REMOTE_ADDR' => '203.0.113.9']]);
+        $this->assertSame('203.0.113.9', ServerFactory::clientIp($request));
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: string}>
+     */
+    public static function forwardedFor(): array
+    {
+        return [
+            'what the proxy adds is the last address' => ['198.51.100.7', '198.51.100.7'],
+            'two proxies of the list' => ['198.51.100.7, 10.0.0.6', '198.51.100.7'],
+            'an address the client made up comes before' => ['6.6.6.6, 198.51.100.7', '198.51.100.7'],
+            'the client names a proxy of the list' => ['10.0.0.6, 6.6.6.6, 198.51.100.7', '198.51.100.7'],
+            'the client names only a proxy of the list' => ['10.0.0.6, 198.51.100.7', '198.51.100.7'],
+            'several of them' => ['10.0.0.5, 10.0.0.6, 6.6.6.6, 7.7.7.7, 198.51.100.7, 10.0.0.6', '198.51.100.7'],
+            'a proxy asks on its own' => ['10.0.0.6', '10.0.0.5'],
+            'empty parts' => ['198.51.100.7, , ', '198.51.100.7'],
+        ];
+    }
+
+    #[DataProvider('forwardedFor')]
+    public function testTheClientIpBehindProxiesIsTheLastAddressThatIsNotOneOfThem(string $header, string $expected): void
+    {
+        $request = new ServerRequest(['environment' => [
+            'REMOTE_ADDR' => '10.0.0.5',
+            'HTTP_X_FORWARDED_FOR' => $header,
+        ]]);
+        $request->setTrustedProxies(['10.0.0.5', '10.0.0.6']);
+
+        $this->assertSame($expected, ServerFactory::clientIp($request));
+    }
+
+    public function testForwardedAddressesCountOnlyWhenProxiesAreTrusted(): void
+    {
+        $request = new ServerRequest(['environment' => [
+            'REMOTE_ADDR' => '203.0.113.9',
+            'HTTP_X_FORWARDED_FOR' => '6.6.6.6',
+        ]]);
+
         $this->assertSame('203.0.113.9', ServerFactory::clientIp($request));
     }
 }
