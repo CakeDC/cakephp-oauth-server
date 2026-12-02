@@ -10,7 +10,6 @@ use CakeDC\OAuthServer\Identity\OrmUserProvider;
 use CakeDC\OAuthServer\Server\ServerFactory;
 use CakeDC\OAuthServer\Test\Support\StubUserProvider;
 use InvalidArgumentException;
-use PHPUnit\Framework\Attributes\DataProvider;
 use stdClass;
 
 class ServerFactoryTest extends TestCase
@@ -97,7 +96,9 @@ class ServerFactoryTest extends TestCase
         ];
     }
 
-    #[DataProvider('forwardedFor')]
+    /**
+     * @dataProvider forwardedFor
+     */
     public function testTheClientIpBehindProxiesIsTheLastAddressThatIsNotOneOfThem(string $header, string $expected): void
     {
         $request = new ServerRequest(['environment' => [

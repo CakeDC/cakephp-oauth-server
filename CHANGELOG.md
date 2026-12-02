@@ -9,7 +9,7 @@ CakePHP 5 application stays on 1.0.1 until it requires `^2.0`.
 - Everything in 2.0.0, with the same settings, commands, route names, events and migrations, `OAuthServer.tablePrefix`
   included.
 - Requires PHP 8.2 or 8.3, CakePHP 4.5.12 or later in 4.5, or 4.6.5 or later, `cakephp/authentication` ^2.11.1,
-  `cakephp/migrations` ^3.9, `laminas/laminas-diactoros` ^2.2 and `cakedc/oauth-server` ^1.1. The floors are the oldest
+  `cakephp/migrations` ^3.9, `laminas/laminas-diactoros` ^2.25.2 and `cakedc/oauth-server` ^1.1. The floors are the oldest
   releases without a published security advisory. PHP 8.4 has to wait for CakePHP 5: no `laminas/laminas-diactoros` 2.x
   installs there.
 - Works with `cakedc/users` 11 as it does with 16 on CakePHP 5. `OAuthIdentity` has a `toArray()` with the person's own
@@ -17,8 +17,7 @@ CakePHP 5 application stays on 1.0.1 until it requires `^2.0`.
 - Not in it: `CakeDC/OAuthServer.UsersOneTimeToken`, the guard for the one-time login links of `cakedc/auth`, which has
   none on CakePHP 4.
 - The routes can be connected any number of times in one process, as CakePHP 4 does with the routes of the plugins
-  between the requests of a test. A
-  name your application already uses stays with it.
+  between the requests of a test. A name your application already uses stays with it.
 - The log file of the `oauth` scope follows the CakePHP 4 scopes: the plugin adds it when every engine has
   `'scopes' => false`, as in the application skeleton, and not when one takes every message (`[]`, `null`, no `scopes`,
   or a logger that is not a Cake engine).
