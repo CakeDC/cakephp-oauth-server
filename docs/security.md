@@ -112,7 +112,7 @@ Events (the audit trail) are described in [events](events.md).
       not in version control.
 - [ ] `rateLimit.cache` names a cache shared by all PHP processes. It is not `null`.
 - [ ] `trustProxy` is enabled only when the application is firewalled so that only your proxies reach it
-      (Cake does not check `REMOTE_ADDR` against the list), with the proxies listed
+      (not every CakePHP release checks `REMOTE_ADDR` against the list), with the proxies listed
       ([deployment](deployment.md#trusted-proxies-and-the-client-ip)).
 - [ ] `OAuthServer::csrfSkip()` is in your `CsrfProtectionMiddleware`, `OAuthServer.csrfCookieName` matches its
       `cookieName`, and the Token authenticator comes before the session, cookie and form authenticators.
