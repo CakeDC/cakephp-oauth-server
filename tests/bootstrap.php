@@ -8,6 +8,7 @@ use Cake\Datasource\ConnectionManager;
 use Cake\Utility\Security;
 use CakeDC\OAuthServer\I18n\PluginMessagesLoader;
 use CakeDC\OAuthServer\OAuthServerPlugin;
+use CakeDC\OAuthServer\Test\Support\TableNames;
 use Migrations\TestSuite\Migrator;
 use UsersTestApp\Application;
 
@@ -98,6 +99,11 @@ Configure::write('OAuthServer', [
     // Rate limiting counts across tests in one process; the tests that check it switch it on.
     'rateLimit' => ['cache' => null],
 ]);
+
+// CI runs the suite once with another prefix, so no name of a table is spelled out by accident.
+if (TableNames::configuredPrefix() !== null) {
+    Configure::write('OAuthServer.tablePrefix', TableNames::configuredPrefix());
+}
 
 PluginMessagesLoader::register();
 if ($appDir === 'test_app_users') {

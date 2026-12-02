@@ -15,6 +15,7 @@ use CakeDC\OAuth\Server\Support\Uuid;
 use CakeDC\OAuth\Server\Testing\StorageContractTestCase;
 use CakeDC\OAuth\Server\Token\TokenType;
 use CakeDC\OAuthServer\Storage\OrmStorage;
+use CakeDC\OAuthServer\Test\Support\TableNames;
 use DateTimeImmutable;
 use DateTimeZone;
 use Throwable;
@@ -126,7 +127,7 @@ class OrmStorageTest extends StorageContractTestCase
         $table = $this->fetchTable('CakeDC/OAuthServer.OauthConsents');
         $table->getEventManager()->on('Model.beforeSave', function () use ($client, $table): void {
             $table->getEventManager()->off('Model.beforeSave');
-            $table->getConnection()->insert('oauth_consents', [
+            $table->getConnection()->insert(TableNames::of('consents'), [
                 'id' => Uuid::v4(),
                 'subject' => '42',
                 'oauth_client_id' => $client->id,
@@ -233,9 +234,12 @@ class OrmStorageTest extends StorageContractTestCase
         $storage->touchToken($token->id, $at);
 
         $connection = $this->fetchTable('CakeDC/OAuthServer.OauthClients')->getConnection();
-        $raw = $connection->execute('SELECT last_used_at FROM oauth_clients WHERE id = ?', [$client->id])->fetch();
+        $lastUsedAt = fn(string $table, string $id): array => (array)$connection
+            ->execute('SELECT last_used_at FROM ' . TableNames::of($table) . ' WHERE id = ?', [$id])
+            ->fetch();
+        $raw = $lastUsedAt('clients', $client->id);
         $this->assertSame('2026-03-05 15:00:00', substr((string)$raw[0], 0, 19));
-        $raw = $connection->execute('SELECT last_used_at FROM oauth_tokens WHERE id = ?', [$token->id])->fetch();
+        $raw = $lastUsedAt('tokens', $token->id);
         $this->assertSame('2026-03-05 15:00:00', substr((string)$raw[0], 0, 19));
         $this->assertEquals($at, $storage->findTokenById($token->id)?->lastUsedAt);
     }
