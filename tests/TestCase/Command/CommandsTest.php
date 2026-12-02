@@ -10,6 +10,7 @@ use Cake\Core\Configure;
 use Cake\Database\Driver\Mysql;
 use Cake\Database\Driver\Postgres;
 use Cake\Datasource\ConnectionManager;
+use Cake\Log\Engine\ArrayLog;
 use Cake\Log\Log;
 use Cake\Routing\Router;
 use Cake\TestSuite\TestCase;
@@ -24,7 +25,9 @@ use CakeDC\OAuthServer\Command\OAuthCheckCommand;
 use CakeDC\OAuthServer\OAuthServer;
 use CakeDC\OAuthServer\Test\Support\ConsoleTestTrait;
 use CakeDC\OAuthServer\Test\Support\Fixtures;
+use CakeDC\OAuthServer\Test\Support\PlainLogger;
 use CakeDC\OAuthServer\Test\Support\TableNames;
+use ReflectionProperty;
 
 class CommandsTest extends TestCase
 {
@@ -258,6 +261,22 @@ class CommandsTest extends TestCase
         $this->assertOutputContains('[FAIL] Configuration');
         $this->assertOutputContains('[PASS] Tables');
         $this->assertOutputContains('[WARN] Issuer');
+    }
+
+    public function testCheckReportsAMissingSaltLikeAShortOne(): void
+    {
+        $property = new ReflectionProperty(Security::class, '_salt');
+        $salt = Security::getSalt();
+        $property->setValue(null, null);
+        try {
+            $this->exec('oauth check');
+        } finally {
+            Security::setSalt($salt);
+        }
+
+        $this->assertExitError();
+        $this->assertOutputContains('[FAIL] Secret: OAuthServer.secret is not set and Security.salt is missing');
+        $this->assertOutputContains('[FAIL] Configuration: Security.salt is missing');
     }
 
     public function testCheckReportsAMissingBaseUrlWithoutCrashing(): void
@@ -804,7 +823,13 @@ class CommandsTest extends TestCase
         $this->assertOutputContains('mixed.example.net, An application on this computer');
     }
 
-    public function testCheckWarnsWhenNoEngineHandlesTheOauthScope(): void
+    /**
+     * The output of `oauth check` with only these log engines. The command runs directly: booting the plugin
+     * registers its own engine.
+     *
+     * @param array<string, mixed> $engines Log configurations by name.
+     */
+    private function checkWithLogEngines(array $engines): string
     {
         $saved = [];
         foreach (Log::configured() as $name) {
@@ -813,7 +838,9 @@ class CommandsTest extends TestCase
         }
         $out = new StubConsoleOutput();
         try {
-            // Run the command directly: booting the plugin registers its own engine.
+            foreach ($engines as $name => $config) {
+                Log::setConfig($name, $config);
+            }
             (new OAuthCheckCommand())->run([], new ConsoleIo($out, new StubConsoleOutput()));
         } finally {
             foreach (Log::configured() as $name) {
@@ -824,6 +851,34 @@ class CommandsTest extends TestCase
             }
         }
 
-        $this->assertStringContainsString('[WARN] Logging', implode("\n", $out->messages()));
+        return implode("\n", $out->messages());
+    }
+
+    public function testCheckWarnsWhenNoEngineHandlesTheOauthScope(): void
+    {
+        $this->assertStringContainsString('[WARN] Logging', $this->checkWithLogEngines([]));
+        // The engines of the application skeleton take only the messages without a scope.
+        $this->assertStringContainsString(
+            '[WARN] Logging',
+            $this->checkWithLogEngines(['error' => ['className' => ArrayLog::class, 'scopes' => false]]),
+        );
+    }
+
+    public function testCheckNamesTheEngineThatHandlesTheOauthScope(): void
+    {
+        $engines = [
+            ['className' => ArrayLog::class, 'scopes' => ['oauth']],
+            ['className' => ArrayLog::class, 'scopes' => []],
+            ['className' => ArrayLog::class, 'scopes' => null],
+            ['className' => ArrayLog::class],
+            new PlainLogger(),
+        ];
+        foreach ($engines as $number => $engine) {
+            $this->assertStringContainsString(
+                '[PASS] Logging: the "mine" log engine receives the oauth scope',
+                $this->checkWithLogEngines(['mine' => $engine]),
+                'engine ' . $number,
+            );
+        }
     }
 }

@@ -18,7 +18,6 @@ use Cake\Console\Arguments;
 use Cake\Console\ConsoleIo;
 use Cake\Core\App;
 use Cake\Core\Configure;
-use Cake\Core\Exception\CakeException;
 use Cake\Core\Plugin;
 use Cake\Database\Driver\Mysql;
 use Cake\Http\BaseApplication;
@@ -43,6 +42,7 @@ use CakeDC\OAuthServer\Server\ServerFactory;
 use InvalidArgumentException;
 use ReflectionClass;
 use ReflectionProperty;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -287,7 +287,7 @@ class OAuthCheckCommand extends Command
         }
         try {
             $salt = Security::getSalt();
-        } catch (CakeException) {
+        } catch (RuntimeException) {
             $salt = '';
         }
         if (strlen($salt) < self::MIN_SECRET_LENGTH) {
@@ -478,7 +478,8 @@ class OAuthCheckCommand extends Command
                 continue;
             }
             $engine = Log::engine($name);
-            $scopes = $engine instanceof BaseLog ? $engine->scopes() : null;
+            // A logger that is not a Cake engine takes every message on CakePHP 4.
+            $scopes = $engine instanceof BaseLog ? $engine->scopes() : [];
             if ($scopes === [] || is_array($scopes) && in_array('oauth', $scopes, true)) {
                 return ['pass', sprintf('the "%s" log engine receives the oauth scope', $name)];
             }
@@ -532,13 +533,8 @@ class OAuthCheckCommand extends Command
         if (!class_exists($class)) {
             return 'could not find the application class to inspect it';
         }
-        // Building an application replaces the global plugin collection; put the running one back.
-        $plugins = Plugin::getCollection();
-        try {
-            $app = new $class(CONFIG);
-        } finally {
-            Plugin::setCollection($plugins);
-        }
+        // On CakePHP 4 it shares the global plugin collection, so the running plugins stay as they are.
+        $app = new $class(CONFIG);
 
         return $app instanceof BaseApplication ? $app : 'the application class is not a BaseApplication';
     }

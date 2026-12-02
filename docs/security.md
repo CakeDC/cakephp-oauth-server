@@ -70,7 +70,7 @@ and never relaxes what it enforces. This page lists what the plugin adds and wha
 ## Logging
 
 The plugin logs with the scope `oauth`. When no log engine receives that scope (the skeleton's `debug`
-and `error` engines have no scopes, so they do not), the plugin registers a `FileLog` named `oauth` that
+and `error` engines have `'scopes' => false`, so they do not), the plugin registers a `FileLog` named `oauth` that
 writes `logs/oauth.log`. `bin/cake oauth check` reports `Logging` and warns when security events would
 not be recorded. To send them elsewhere, configure your own engine for the scope:
 
@@ -84,6 +84,11 @@ not be recorded. To send them elsewhere, configure your own engine for the scope
     ],
 ],
 ```
+
+What an engine receives on CakePHP 4 depends on its `scopes`: `false` takes only messages without a scope, a list
+takes its own scopes, and `[]`, `null` or no `scopes` at all take every message, the `oauth` ones included. A logger
+that is not a Cake engine (Monolog, for example) takes every message too. With one that takes them already, the
+plugin adds no file of its own.
 
 Events (the audit trail) are described in [events](events.md).
 

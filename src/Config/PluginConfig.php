@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace CakeDC\OAuthServer\Config;
 
 use Cake\Core\Configure;
-use Cake\Core\Exception\CakeException;
 use Cake\Core\Plugin;
 use Cake\Utility\Security;
 use CakeDC\OAuth\Server\Config\ServerConfig;
@@ -12,6 +11,7 @@ use CakeDC\OAuth\Server\Resource\ResourceIdentifier;
 use CakeDC\OAuthServer\Http\RequestPaths;
 use CakeDC\OAuthServer\Identity\OrmUserProvider;
 use InvalidArgumentException;
+use RuntimeException;
 use SensitiveParameter;
 use Throwable;
 
@@ -337,7 +337,7 @@ final class PluginConfig
     {
         try {
             $salt = Security::getSalt();
-        } catch (CakeException) {
+        } catch (RuntimeException) {
             $salt = '';
         }
         if (strlen($salt) < 32) {
