@@ -92,6 +92,12 @@ with `oauth client add`.
 - The issuer has a path, so the URL ends with that path
   (`/.well-known/oauth-authorization-server/app`).
 
+## 404 on the consent or connections page, "A route matching ... could not be found"
+
+Your `getAuthenticationService()` builds the login URL with `Router::url()` and an array without `prefix` and
+`plugin`, so on the plugin's pages it looks for a login in this plugin. Write both
+([installation](installation.md#authentication)).
+
 ## "The OAuth issuer is invalid"
 
 The issuer (`OAuthServer.issuer`, or `App.fullBaseUrl` when it is not set) must be an absolute https URL

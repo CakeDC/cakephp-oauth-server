@@ -28,7 +28,8 @@ class PostsControllerTest extends TestCase
 
     public function testEditorCanReadPosts(): void
     {
-        $this->actAsOAuth(1, ['content:read'], 'https://example.com/mcp');
+        // The token works on the routes of its resource: /api for https://example.com/api.
+        $this->actAsOAuth(1, ['content:read'], 'https://example.com/api');
         $this->get('/api/posts');
 
         $this->assertResponseOk();

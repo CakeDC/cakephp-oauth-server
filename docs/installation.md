@@ -274,17 +274,16 @@ class Application extends BaseApplication implements AuthenticationServiceProvid
 {
     public function getAuthenticationService(ServerRequestInterface $request): AuthenticationServiceInterface
     {
-        $service = new AuthenticationService([
-            'unauthenticatedRedirect' => Router::url(['controller' => 'Users', 'action' => 'login']),
-            'queryParam' => 'redirect',
-        ]);
+        // With `prefix` and `plugin`: without them Router::url() uses those of the current request.
+        $login = Router::url(['prefix' => false, 'plugin' => null, 'controller' => 'Users', 'action' => 'login']);
+        $service = new AuthenticationService(['unauthenticatedRedirect' => $login, 'queryParam' => 'redirect']);
 
         // The token first: a session cookie must not hide a revoked or foreign bearer token.
         $service->loadAuthenticator('CakeDC/OAuthServer.Token', ['resource' => 'https://example.com/api']);
         $service->loadAuthenticator('Authentication.Session');
         $service->loadAuthenticator('Authentication.Form', [
             'fields' => ['username' => 'email', 'password' => 'password'],
-            'loginUrl' => Router::url(['controller' => 'Users', 'action' => 'login']),
+            'loginUrl' => $login,
         ]);
         $service->loadIdentifier('Authentication.Password', [
             'fields' => ['username' => 'email', 'password' => 'password'],
@@ -297,6 +296,9 @@ class Application extends BaseApplication implements AuthenticationServiceProvid
 
 Rules to know:
 
+- Write the `prefix` and the `plugin` of your login in that array. The service is built on every request, the
+  plugin's own pages included, and there an array with only the controller and the action looks for a login in this
+  plugin: the consent and connections pages answer 404. The same happens on your routes with a prefix.
 - When an anonymous person reaches `/oauth/authorize`, the plugin redirects to `OAuthServer.login.url`
   (default `/login`) with the return address in the `redirect` query parameter. Both are
   [configurable](configuration.md#login). Your login action must send people back to that address after
