@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace CakeDC\OAuthServer\Test\TestCase\Storage;
 
 use Cake\Collection\CollectionInterface;
+use Cake\Datasource\ConnectionManager;
 use Cake\Event\EventInterface;
 use Cake\Log\Engine\ArrayLog;
 use Cake\ORM\Locator\LocatorAwareTrait;
@@ -14,10 +15,12 @@ use CakeDC\OAuth\Server\Storage\StorageInterface;
 use CakeDC\OAuth\Server\Support\Uuid;
 use CakeDC\OAuth\Server\Testing\StorageContractTestCase;
 use CakeDC\OAuth\Server\Token\TokenType;
+use CakeDC\OAuthServer\Model\Table\OauthTokensTable;
 use CakeDC\OAuthServer\Storage\OrmStorage;
 use CakeDC\OAuthServer\Test\Support\TableNames;
 use DateTimeImmutable;
 use DateTimeZone;
+use PDOException;
 use Throwable;
 
 /**
@@ -242,5 +245,36 @@ class OrmStorageTest extends StorageContractTestCase
         $raw = $lastUsedAt('tokens', $token->id);
         $this->assertSame('2026-03-05 15:00:00', substr((string)$raw[0], 0, 19));
         $this->assertEquals($at, $storage->findTokenById($token->id)?->lastUsedAt);
+    }
+
+    public function testARevocationThatLosesADeadlockIsTriedAgain(): void
+    {
+        $storage = $this->createStorage();
+        $client = $this->makeClient();
+        $storage->saveClient($client);
+        $token = $this->makeToken($client);
+        $storage->saveToken($token);
+        $locator = $this->getTableLocator();
+        $locator->remove('CakeDC/OAuthServer.OauthTokens');
+        $tokens = new class (['connection' => ConnectionManager::get('test'), 'alias' => 'OauthTokens']) extends OauthTokensTable {
+            public int $deadlocks = 1;
+
+            public function updateAll(mixed $fields, mixed $conditions): int
+            {
+                if ($this->deadlocks-- > 0) {
+                    $error = new PDOException('Deadlock found when trying to get lock; try restarting transaction');
+                    $error->errorInfo = ['40001', 1213, 'Deadlock found when trying to get lock'];
+
+                    throw $error;
+                }
+
+                return parent::updateAll($fields, $conditions);
+            }
+        };
+        $locator->set('CakeDC/OAuthServer.OauthTokens', $tokens);
+
+        $this->assertSame(1, (new OrmStorage())->revokeTokenFamily($token->familyId, $this->instant(5)));
+        $this->assertSame(-1, $tokens->deadlocks);
+        $this->assertNotNull($storage->findTokenById($token->id)?->revokedAt);
     }
 }
