@@ -55,25 +55,25 @@ class OAuthCheckCommand extends Command
     use LocatorAwareTrait;
 
     /**
-     * The columns of each table, as the plugin's migrations create them.
+     * The columns of each table, as the plugin's migrations create them. Table names here and below have no prefix.
      */
     private const COLUMNS = [
-        'oauth_clients' => [
+        'clients' => [
             'id', 'client_id', 'client_id_hash', 'type', 'application_type', 'name', 'client_uri', 'logo_uri',
             'redirect_uris', 'grant_types', 'scopes', 'token_endpoint_auth_method', 'secret_hash',
             'allow_introspection', 'metadata', 'metadata_fetched_at', 'metadata_expires_at', 'last_used_at',
             'revoked_at', 'created', 'modified',
         ],
-        'oauth_authorization_codes' => [
+        'authorization_codes' => [
             'id', 'code_hash', 'oauth_client_id', 'subject', 'redirect_uri', 'resource', 'scopes', 'code_challenge',
             'family_id', 'expires_at', 'used_at', 'created',
         ],
-        'oauth_tokens' => [
+        'tokens' => [
             'id', 'token_hash', 'type', 'family_id', 'parent_id', 'oauth_client_id', 'subject', 'subject_type',
             'resource', 'scopes', 'name', 'expires_at', 'used_at', 'revoked_at', 'last_used_at', 'family_started_at',
             'rotation_seal', 'created', 'modified',
         ],
-        'oauth_consents' => [
+        'consents' => [
             'id', 'subject', 'oauth_client_id', 'resource', 'resource_hash', 'scopes', 'created', 'modified',
         ],
     ];
@@ -82,17 +82,17 @@ class OAuthCheckCommand extends Command
      * The unique keys each table needs: lookups by hash and the one consent per person, client and resource.
      */
     private const UNIQUE = [
-        'oauth_clients' => [['client_id_hash']],
-        'oauth_authorization_codes' => [['code_hash']],
-        'oauth_tokens' => [['token_hash']],
-        'oauth_consents' => [['subject', 'oauth_client_id', 'resource_hash']],
+        'clients' => [['client_id_hash']],
+        'authorization_codes' => [['code_hash']],
+        'tokens' => [['token_hash']],
+        'consents' => [['subject', 'oauth_client_id', 'resource_hash']],
     ];
 
     /**
      * Other indexes the queries rely on, with the migration that adds each: without one a query scans the table.
      */
     private const INDEXES = [
-        'oauth_authorization_codes' => [
+        'authorization_codes' => [
             [
                 ['subject'],
                 '20261017120000_AddOAuthCodesSubjectIndex',
@@ -102,13 +102,13 @@ class OAuthCheckCommand extends Command
     ];
 
     /**
-     * The ORM tables of the four database tables.
+     * The ORM tables of the four database tables, by name without the prefix.
      */
     private const TABLE_CLASSES = [
-        'oauth_clients' => 'CakeDC/OAuthServer.OauthClients',
-        'oauth_authorization_codes' => 'CakeDC/OAuthServer.OauthAuthorizationCodes',
-        'oauth_tokens' => 'CakeDC/OAuthServer.OauthTokens',
-        'oauth_consents' => 'CakeDC/OAuthServer.OauthConsents',
+        'clients' => 'CakeDC/OAuthServer.OauthClients',
+        'authorization_codes' => 'CakeDC/OAuthServer.OauthAuthorizationCodes',
+        'tokens' => 'CakeDC/OAuthServer.OauthTokens',
+        'consents' => 'CakeDC/OAuthServer.OauthConsents',
     ];
 
     /**
@@ -203,7 +203,11 @@ class OAuthCheckCommand extends Command
 
                 return $table->hasFinder($settings['finder'])
                     ? ['pass', sprintf('%s with finder "%s"', $settings['table'], $settings['finder'])]
-                    : ['fail', sprintf('%s has no finder "%s"', $settings['table'], $settings['finder'])];
+                    : ['fail', sprintf(
+                        '%s has no finder "%s": add it to the table, or set OAuthServer.userProvider.finder',
+                        $settings['table'],
+                        $settings['finder'],
+                    )];
             },
             'Users integration' => function () use ($config): array {
                 if (!Plugin::isLoaded('CakeDC/Users')) {
@@ -348,20 +352,22 @@ class OAuthCheckCommand extends Command
      */
     private function tables(): array
     {
-        $connection = $this->fetchTable(self::TABLE_CLASSES['oauth_tokens'])->getConnection();
+        $prefix = PluginConfig::fromConfigure()->tablePrefix();
+        $connection = $this->fetchTable(self::TABLE_CLASSES['tokens'])->getConnection();
         $where = sprintf(' (connection "%s")', $connection->configName());
         $missing = [];
         $columns = [];
         $unique = [];
         $indexes = [];
-        foreach (self::TABLE_CLASSES as $name => $class) {
+        foreach (self::TABLE_CLASSES as $suffix => $class) {
+            $name = $prefix . $suffix;
             $collection = $this->fetchTable($class)->getConnection()->getSchemaCollection();
             if (!in_array($name, $collection->listTables(), true)) {
                 $missing[] = $name;
                 continue;
             }
             $schema = $collection->describe($name);
-            foreach (array_diff(self::COLUMNS[$name], $schema->columns()) as $column) {
+            foreach (array_diff(self::COLUMNS[$suffix], $schema->columns()) as $column) {
                 $columns[] = $name . '.' . $column;
             }
             // A unique index is reflected as a unique constraint or a unique index, depending on the database.
@@ -374,12 +380,12 @@ class OAuthCheckCommand extends Command
                     $keys[] = (array)$definition['columns'];
                 }
             }
-            foreach (self::UNIQUE[$name] as $key) {
+            foreach (self::UNIQUE[$suffix] as $key) {
                 if (!in_array($key, $keys, true)) {
                     $unique[] = $name . ' (' . implode(', ', $key) . ')';
                 }
             }
-            foreach (self::INDEXES[$name] ?? [] as [$indexColumns, $migration, $why]) {
+            foreach (self::INDEXES[$suffix] ?? [] as [$indexColumns, $migration, $why]) {
                 if (!in_array($indexColumns, $covered, true)) {
                     $indexes[] = sprintf(
                         'no index on %s (%s), %s; run bin/cake migrations migrate -p CakeDC/OAuthServer, or copy '
@@ -415,7 +421,8 @@ class OAuthCheckCommand extends Command
             ];
         }
         if ($connection->getDriver() instanceof Mysql) {
-            $list = "'" . implode("', '", array_keys(self::TABLE_CLASSES)) . "'";
+            $names = array_map(fn(string $suffix): string => $prefix . $suffix, array_keys(self::TABLE_CLASSES));
+            $list = "'" . implode("', '", $names) . "'";
             $rows = $connection->execute(
                 'SELECT TABLE_NAME AS t, COLUMN_NAME AS c FROM information_schema.COLUMNS '
                 . 'WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (' . $list . ') '

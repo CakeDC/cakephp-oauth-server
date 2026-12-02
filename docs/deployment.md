@@ -51,9 +51,15 @@ the `X-Forwarded-*` headers, so enable it only when the application is reachable
 proxies alone; otherwise anybody can send `X-Forwarded-For: 1.2.3.4` and dodge the limits. Without
 `trustProxy` the forwarding headers are ignored.
 
-Cake does not compare `REMOTE_ADDR` with the proxy list: once `trustProxy` is on, the forwarding headers
-of a client that reaches the application directly are believed too, so a forged `X-Forwarded-For` would
+Since CakePHP 5.2.16, 5.3.8 and 5.4.4, `setTrustedProxies()` turns it on only when `REMOTE_ADDR` is one of the
+addresses in the list. They are compared as text, so list the address each proxy connects from, not a range: with one
+that is missing, everybody behind that proxy shares one counter. Earlier releases do not compare it: the forwarding
+headers of a client that reaches the application directly are believed too, so a forged `X-Forwarded-For` would
 dodge the limits. Firewall the application so that only your proxies can reach it.
+
+The address counted is the last one in `X-Forwarded-For` that is not in the list, because each proxy adds the one it
+was called from at the end; what a client writes in the header comes before and is ignored. The plugin works it out
+itself, the same way on every CakePHP release.
 
 When the request has no address at all (CLI, integration tests) the plugin counts it as `unknown`.
 

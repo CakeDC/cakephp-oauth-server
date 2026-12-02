@@ -36,7 +36,8 @@ library `cakedc/oauth-server`, whose documentation covers the OAuth side in dept
   `oauth.register`, `oauth.revoke`, `oauth.introspect` and `oauth.connections`, so you can link to them:
   `Router::url(['_name' => 'oauth.connections'])`.
 - `OrmStorage` keeps clients, codes, tokens and consents in four tables (`oauth_clients`,
-  `oauth_authorization_codes`, `oauth_tokens`, `oauth_consents`) through the Cake ORM.
+  `oauth_authorization_codes`, `oauth_tokens`, `oauth_consents`, or with another
+  [prefix](configuration.md#tableprefix)) through the Cake ORM.
 - `OAuthServer` is the static entry point: `OAuthServer::server()`, `OAuthServer::reset()`,
   `OAuthServer::csrfSkip()`, `OAuthServer::token()` and `OAuthServer::rbacPermissions()`.
 
