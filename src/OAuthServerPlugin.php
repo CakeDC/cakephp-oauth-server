@@ -12,6 +12,7 @@ use Cake\Core\PluginApplicationInterface;
 use Cake\Log\Engine\BaseLog;
 use Cake\Log\Engine\FileLog;
 use Cake\Log\Log;
+use Cake\Routing\Exception\DuplicateNamedRouteException;
 use Cake\Routing\RouteBuilder;
 use CakeDC\OAuth\Server\AuthorizationServer;
 use CakeDC\OAuthServer\Command\OAuthCheckCommand;
@@ -127,20 +128,28 @@ class OAuthServerPlugin extends BasePlugin
      * and log the reason, and the rest of the application and `bin/cake` keep working. The paths do not depend on
      * the secret, so a missing or weak `Security.salt` changes nothing here.
      *
+     * It can run any number of times in one process. A name that is taken, by an earlier run or by the application,
+     * stays where it is, and the route is connected without one.
+     *
      * @param \Cake\Routing\RouteBuilder $routes The builder.
      * @return void
      */
     public function routes(RouteBuilder $routes): void
     {
         $routing = PluginConfig::fromConfigure()->lenientRouting();
-        $defaults = ['plugin' => 'CakeDC/OAuthServer', 'controller' => 'OAuth'];
-        $routes->connect($routing['metadata'], $defaults + ['action' => 'metadata'], ['_name' => 'oauth.metadata']);
+        $paths = ['metadata' => $routing['metadata']];
         foreach (['authorize', 'token', 'register', 'revoke', 'introspect', 'connections'] as $action) {
-            $routes->connect(
-                $routing['prefix'] . '/' . $action,
-                $defaults + ['action' => $action],
-                ['_name' => 'oauth.' . $action],
-            );
+            $paths[$action] = $routing['prefix'] . '/' . $action;
+        }
+        foreach ($paths as $action => $path) {
+            $defaults = ['plugin' => 'CakeDC/OAuthServer', 'controller' => 'OAuth', 'action' => $action];
+            try {
+                $routes->connect($path, $defaults, ['_name' => 'oauth.' . $action]);
+            } catch (DuplicateNamedRouteException) {
+                // CakePHP 4 connects the routes for every request and command of a test on top of those already
+                // there, and refuses a name twice before it adds the route.
+                $routes->connect($path, $defaults);
+            }
         }
     }
 

@@ -22,6 +22,7 @@ use Cake\Http\Middleware\CsrfProtectionMiddleware;
 use Cake\Http\MiddlewareQueue;
 use Cake\Routing\Middleware\RoutingMiddleware;
 use Cake\Routing\RouteBuilder;
+use Cake\Routing\Router;
 use CakeDC\OAuthServer\OAuthServer;
 use CakeDC\OAuthServer\OAuthServerPlugin;
 use Psr\Http\Message\ServerRequestInterface;
@@ -70,7 +71,13 @@ class Application extends BaseApplication implements
     public function routes(RouteBuilder $routes): void
     {
         $routes->scope('/', function (RouteBuilder $builder): void {
-            $builder->connect('/login', ['controller' => 'Pages', 'action' => 'login'], ['_name' => 'login']);
+            // CakePHP 4 connects the routes for every request of a test and refuses a name twice.
+            $named = isset(Router::getRouteCollection()->named()['login']);
+            $builder->connect(
+                '/login',
+                ['controller' => 'Pages', 'action' => 'login'],
+                $named ? [] : ['_name' => 'login'],
+            );
             $builder->connect('/api/me', ['controller' => 'Pages', 'action' => 'me']);
             // Deeper API routes, and a sibling whose name starts with "api".
             $builder->connect('/api/**', ['controller' => 'Pages', 'action' => 'me']);
