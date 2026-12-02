@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace CakeDC\OAuthServer\Test\TestCase\Identity;
 
+use ArrayAccess;
+use ArrayObject;
 use Authentication\AuthenticationService;
 use Authentication\Identity;
 use Authorization\AuthorizationService;
@@ -23,9 +25,9 @@ use DateTimeImmutable;
 
 class OAuthIdentityTest extends TestCase
 {
-    private function validated(mixed $identity): ValidatedToken
+    private function validated(mixed $identity, string $hash = 'hash'): ValidatedToken
     {
-        $token = new Token('id', 'hash', TokenType::Access, 'f', null, '1', SubjectType::User, 'http://localhost/api', ['api'], new DateTimeImmutable());
+        $token = new Token('id', $hash, TokenType::Access, 'f', null, '1', SubjectType::User, 'http://localhost/api', ['api'], new DateTimeImmutable());
 
         return new ValidatedToken(
             $token,
@@ -56,6 +58,70 @@ class OAuthIdentityTest extends TestCase
 
         $this->assertSame('1', $identity->getIdentifier());
         $this->assertSame(['id' => '1'], $identity->getOriginalData());
+    }
+
+    /**
+     * cakedc/auth on CakePHP 4 asks the identity for an array, as it asks the entity of a session login.
+     *
+     * @dataProvider ownersAsArray
+     * @param mixed $owner What the user provider gave.
+     * @param array<string, mixed> $expected The owner's data.
+     */
+    public function testToArrayIsTheOwnersOwnData(mixed $owner, array $expected): void
+    {
+        $identity = new OAuthIdentity($this->validated($owner, 'the-token-hash'));
+
+        $this->assertSame($expected, $identity->toArray());
+        // Neither the token, nor its hash, nor anything else about it.
+        $json = (string)json_encode($identity->toArray());
+        $this->assertStringNotContainsString('the-token-hash', $json);
+        $this->assertStringNotContainsString('http://localhost/api', $json);
+        $this->assertSame('{}', json_encode($identity));
+    }
+
+    /**
+     * @return array<string, array{mixed, array<string, mixed>}>
+     */
+    public static function ownersAsArray(): array
+    {
+        $data = ['id' => 1, 'name' => 'Ada'];
+        $entity = fn(): Entity => (new Entity($data + ['password' => 'a-password-hash']))->setHidden(['password']);
+
+        return [
+            'an entity, without its hidden fields' => [$entity(), $data],
+            'an identity with an entity' => [new Identity($entity()), $data],
+            'an identity with an array' => [new Identity($data), $data],
+            'an array' => [$data, $data],
+            'an ArrayObject' => [new ArrayObject($data), $data],
+            'an identity with an ArrayObject' => [new Identity(new ArrayObject($data)), $data],
+            'no data, only the subject' => [null, ['id' => '1']],
+        ];
+    }
+
+    public function testToArrayOfDataThatCannotBeListedIsTheIdentifier(): void
+    {
+        $data = new class implements ArrayAccess {
+            public function offsetExists(mixed $offset): bool
+            {
+                return $offset === 'id';
+            }
+
+            public function offsetGet(mixed $offset): mixed
+            {
+                return $offset === 'id' ? 7 : null;
+            }
+
+            public function offsetSet(mixed $offset, mixed $value): void
+            {
+            }
+
+            public function offsetUnset(mixed $offset): void
+            {
+            }
+        };
+
+        $this->assertSame(['id' => 7], (new OAuthIdentity($this->validated(new Identity($data))))->toArray());
+        $this->assertSame(['id' => '1'], (new OAuthIdentity($this->validated($data)))->toArray());
     }
 
     public function testTheTokenIsReadableFromTheRequest(): void

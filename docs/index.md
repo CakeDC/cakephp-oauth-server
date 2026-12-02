@@ -49,7 +49,7 @@ The supported surface, which follows semantic versioning from 1.0.0, is: `OAuthS
 [pages](pages.md#variables)), the Table and Entity classes (no entity field is mass assignable and the hashes are hidden;
 pass `accessibleFields` when you patch one), the commands and `OAuthTestTrait`, the route names, plus the
 configuration keys and events documented here. Everything else (`OAuthController`, `PluginConfig`,
-`ServerFactory`, `PageCsp`, the `Cake*Renderer` classes and `CakeTemplateRenderer`, `UsersIntegration`, `UsersOneTimeTokenAuthenticator`, `PluginMessagesLoader`,
+`ServerFactory`, `PageCsp`, the `Cake*Renderer` classes and `CakeTemplateRenderer`, `UsersIntegration`, `PluginMessagesLoader`,
 `UtcDateTimeType`, `RbacPermissionsProvider`, the event dispatcher and the logger) is marked `@internal` and may
-change in any release. `RbacPermissionsProvider` and `CakeDC/OAuthServer.UsersOneTimeToken` stay referenced by
-name in the cakedc/users configuration; those values are configuration, the classes themselves are not API.
+change in any release. `RbacPermissionsProvider` stays referenced by name in the cakedc/users configuration; that
+value is configuration, the class itself is not API.

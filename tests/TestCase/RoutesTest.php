@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace CakeDC\OAuthServer\Test\TestCase;
 
+use Cake\Http\ServerRequest;
 use Cake\Routing\Router;
 use Cake\TestSuite\IntegrationTestTrait;
 use Cake\TestSuite\TestCase;
@@ -84,7 +85,10 @@ class RoutesTest extends TestCase
 
         $this->assertSame('/mine', Router::url(['_name' => 'oauth.token']));
         $this->assertSame('/oauth/authorize', Router::url(['_name' => 'oauth.authorize']));
-        $params = Router::getRouteCollection()->parse('/oauth/token', 'POST');
+        $params = Router::parseRequest(new ServerRequest([
+            'url' => '/oauth/token',
+            'environment' => ['REQUEST_METHOD' => 'POST'],
+        ]));
         $this->assertSame('CakeDC/OAuthServer', $params['plugin']);
         $this->assertSame('token', $params['action']);
     }

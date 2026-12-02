@@ -218,10 +218,8 @@ class OAuthCheckCommand extends Command
                 } catch (InvalidArgumentException $e) {
                     return ['fail', $e->getMessage()];
                 }
-                $message = 'the Token authenticator validates ' . implode('; ', $parts);
-                $oneTimeToken = UsersIntegration::oneTimeTokenWarning();
 
-                return $oneTimeToken === null ? ['pass', $message] : ['warn', $message . '; but ' . $oneTimeToken];
+                return ['pass', 'the Token authenticator validates ' . implode('; ', $parts)];
             },
             'Login URL' => fn(): array => $this->loginUrl($config),
             'Routes' => fn(): array => $this->routes($config),

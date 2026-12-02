@@ -5,7 +5,7 @@ the login, two-factor and social login, and the RBAC rules are picked up for you
 
 ## Plugin order
 
-Load `CakeDC/Users` first:
+Load both plugins:
 
 ```php
 // src/Application.php
@@ -17,11 +17,8 @@ public function bootstrap(): void
 }
 ```
 
-The login, the Token authenticator and the RBAC rule work in either order (cakedc/users merges its configuration
-over what the plugin wrote and keeps the authenticator in front). One step needs this order: replacing the
-one-time login authenticator ([one-time login links](#one-time-login-links)), because cakedc/users resets its
-class name when it loads its configuration after the plugin. `bin/cake oauth check` warns when that step did not
-happen.
+The order does not matter to the login, the Token authenticator and the RBAC rule (cakedc/users merges its configuration
+over what the plugin wrote and keeps the authenticator in front).
 
 ## What happens automatically
 
@@ -35,7 +32,6 @@ When `CakeDC/Users` is loaded, `OAuthServerPlugin::bootstrap()` applies
 | Name on the consent page | `username` (override with `userProvider.displayField`) |
 | Login | `['plugin' => 'CakeDC/Users', 'controller' => 'Users', 'action' => 'login', 'prefix' => false]` (override with `login.url`) |
 | Authenticator | `Auth.Authenticators.OAuthServerToken`, put first, with `className` `CakeDC/OAuthServer.OAuthServerToken` and `skipTwoFactorVerify` `true`. It gets `resource` from `OAuthServer.users.resource` when you set it (one identifier or a list), and accepts tokens on the paths `OAuthServer.tokenPaths` gives that resource, else on the path of the resource |
-| One-time login | `Auth.Authenticators.OneTimeToken.className` set to `CakeDC/OAuthServer.UsersOneTimeToken` when it is cakedc/auth's `CakeDC/Auth.OneTimeToken`: the same authenticator, except that it does not read `token` on the plugin's routes ([one-time login links](#one-time-login-links)) |
 | RBAC rules | `Auth.RbacPolicy.adapter.permissions_provider_class` set to `CakeDC\OAuthServer\Integration\RbacPermissionsProvider`, unless your application already set its own provider |
 
 Notes:
@@ -79,17 +75,15 @@ Notes:
 
 ## One-time login links
 
-cakedc/users loads cakedc/auth's `OneTimeToken` authenticator, which reads a `token` parameter from the query or
-the body of **every** request and looks it up in the users table. RFC 7009 and RFC 7662 call the parameter of
-`/oauth/revoke` and `/oauth/introspect` `token` as well, so a refresh token sent there would be compared with the
-users' login tokens and, with query logging on (debug, DebugKit, a connection with `log => true`), written in
-clear to the query log.
+`cakedc/auth` has no one-time login for CakePHP 4, so there is nothing to integrate here. The guard for it
+(`CakeDC/OAuthServer.UsersOneTimeToken`) exists in the 2.x line only, and it is the only part of the plugin that 1.x
+does not have.
 
-The integration therefore replaces `CakeDC/Auth.OneTimeToken` with `CakeDC/OAuthServer.UsersOneTimeToken`, the
-same authenticator except that it ignores the plugin's routes. One-time login links keep working everywhere
-else. It does this only when the class is cakedc/auth's own and `CakeDC/Users` is loaded first. If you use your
-own one-time login class, make it skip the plugin's routes (`$request->getParam('plugin') === 'CakeDC/OAuthServer'`)
-and keep query logging off in production; `oauth check` warns while the class is not the plugin's.
+It matters for authenticators of your own. RFC 7009 and RFC 7662 call the parameter of `/oauth/revoke` and
+`/oauth/introspect` `token`. An authenticator that reads a `token` parameter from every request and looks it up in the
+users table would compare a refresh token with your login tokens, and write it in clear to the query log when that is
+on. Make it skip the plugin's routes (`$request->getParam('plugin') === 'CakeDC/OAuthServer'`). The ones cakedc/users
+11 loads do not read it.
 
 ## Two-factor and social login
 
@@ -115,11 +109,6 @@ Authenticators, in the file where you define them (the token one comes first):
         'resource' => 'https://example.com/api',
     ],
     // ... your other authenticators (Session, Form, ...) follow
-    'OneTimeToken' => [
-        // Not cakedc/auth's CakeDC/Auth.OneTimeToken: see "One-time login links".
-        'className' => 'CakeDC/OAuthServer.UsersOneTimeToken',
-        'skipTwoFactorVerify' => true,
-    ],
 ],
 ```
 

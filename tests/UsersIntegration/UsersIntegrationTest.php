@@ -3,17 +3,13 @@ declare(strict_types=1);
 
 namespace CakeDC\OAuthServer\Test\UsersIntegration;
 
-use Cake\Console\ConsoleIo;
-use Cake\Console\TestSuite\StubConsoleOutput;
 use Cake\Core\Configure;
-use Cake\Core\Plugin;
 use Cake\Http\ServerRequest;
 use Cake\Log\Engine\ArrayLog;
 use Cake\TestSuite\IntegrationTestTrait;
 use Cake\TestSuite\TestCase;
 use CakeDC\Auth\Rbac\Rbac;
 use CakeDC\OAuth\Server\Grant\Pkce;
-use CakeDC\OAuthServer\Command\OAuthCheckCommand;
 use CakeDC\OAuthServer\Config\PluginConfig;
 use CakeDC\OAuthServer\Integration\RbacPermissionsProvider;
 use CakeDC\OAuthServer\Integration\UsersIntegration;
@@ -496,16 +492,11 @@ class UsersIntegrationTest extends TestCase
     }
 
     /**
-     * An application instance, without letting its constructor replace the plugin collection of the run.
+     * An application instance. On CakePHP 4 it shares the plugin collection of the run.
      */
     private function application(): Application
     {
-        $plugins = Plugin::getCollection();
-        try {
-            return new Application(CONFIG);
-        } finally {
-            Plugin::setCollection($plugins);
-        }
+        return new Application(CONFIG);
     }
 
     public function testAnInvalidUsersSettingNeverBreaksTheApplication(): void
@@ -619,55 +610,26 @@ class UsersIntegrationTest extends TestCase
         }
     }
 
-    public function testTheOneTimeTokenAuthenticatorNeverReadsTheTokensSentToTheOAuthEndpoints(): void
+    /**
+     * RFC 7009 and RFC 7662 name the parameter `token`: none of cakedc/users' authenticators may look it up.
+     */
+    public function testTheTokensSentToTheOAuthEndpointsAreNotLookedUpAmongTheUsers(): void
     {
-        $this->assertSame(
-            'CakeDC/OAuthServer.UsersOneTimeToken',
-            Configure::read('Auth.Authenticators.OneTimeToken.className'),
-        );
         $client = OAuthServer::server()->clientRegistrar()->create('App', ['https://app.example.com/cb'], false)['client'];
-        $driver = $this->fetchTable('CakeDC/Users.Users')->getConnection()->getDriver();
+        $connection = $this->fetchTable('CakeDC/Users.Users')->getConnection();
         $log = new ArrayLog();
-        $driver->setLogger($log);
-        $driver->enableQueryLogging();
+        $connection->setLogger($log);
+        $connection->enableQueryLogging();
         try {
-            // RFC 7009 and RFC 7662 name the parameter `token`, which is what cakedc/auth's one-time login reads.
             $this->configRequest(['headers' => ['Content-Type' => 'application/x-www-form-urlencoded']]);
             $this->post($this->prefix . '/revoke', ['token' => 'test_rt_SECRETREVOKE', 'client_id' => $client->clientId]);
             $this->assertResponseOk();
             $this->configRequest(['headers' => ['Content-Type' => 'application/x-www-form-urlencoded']]);
             $this->post($this->prefix . '/introspect?token=test_rt_SECRETQUERY', ['token' => 'test_rt_SECRETINTROSPECT']);
+            $this->assertNotSame([], $log->read());
             $this->assertStringNotContainsString('SECRET', implode("\n", $log->read()));
-
-            // Elsewhere the one-time login link still works as cakedc/users intends. (cakedc/auth's authenticator
-            // calls a behavior method through the table, which CakePHP 5.3 deprecates; not this plugin's code.)
-            set_error_handler(fn(int $code): bool => $code === E_USER_DEPRECATED, E_USER_DEPRECATED);
-            try {
-                $this->get('/api/me?token=onetimelinkvalue');
-            } finally {
-                restore_error_handler();
-            }
-            $this->assertStringContainsString('onetimelinkvalue', implode("\n", $log->read()));
         } finally {
-            $driver->disableQueryLogging();
-        }
-    }
-
-    public function testAnOneTimeTokenAuthenticatorOfTheApplicationIsLeftAlone(): void
-    {
-        $authenticators = Configure::read('Auth.Authenticators');
-        try {
-            Configure::write('Auth.Authenticators.OneTimeToken.className', 'Acme\\Mine\\OneTimeToken');
-            UsersIntegration::apply();
-            $this->assertSame('Acme\\Mine\\OneTimeToken', Configure::read('Auth.Authenticators.OneTimeToken.className'));
-
-            // Run directly: `exec()` boots cakedc/users again, which reloads its own configuration over this one.
-            $out = new StubConsoleOutput();
-            (new OAuthCheckCommand())->run([], new ConsoleIo($out, new StubConsoleOutput()));
-            $this->assertStringContainsString('[WARN] Users integration', implode("\n", $out->messages()));
-            $this->assertStringContainsString('one-time login', implode("\n", $out->messages()));
-        } finally {
-            Configure::write('Auth.Authenticators', $authenticators);
+            $connection->disableQueryLogging();
         }
     }
 }

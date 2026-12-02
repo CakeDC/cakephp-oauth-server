@@ -40,8 +40,7 @@ Loading the plugin does these things:
   `resources/locales/<locale>/oauth_server.po` overrides work (see [pages](pages.md));
 - puts the core `AuthorizationServer` in the application's container, so controllers and commands can type-hint
   it (it is the same object as `OAuthServer::server()`);
-- if `CakeDC/Users` is loaded, applies the [cakedc/users integration](cakedc-users.md). Load `CakeDC/Users`
-  before this plugin (see [why](cakedc-users.md#plugin-order)).
+- if `CakeDC/Users` is loaded, applies the [cakedc/users integration](cakedc-users.md).
 
 A broken `OAuthServer` configuration (an invalid issuer, a resource declared with a string, a short
 `Security.salt`, an unknown key) never takes the application down. Its pages, the login included, and

@@ -7,7 +7,6 @@ use Cake\Routing\Router;
 use Cake\TestSuite\TestCase;
 use CakeDC\OAuthServer\Authenticator\OAuthServerTokenAuthenticator;
 use CakeDC\OAuthServer\Authenticator\TokenAuthenticator;
-use CakeDC\OAuthServer\Authenticator\UsersOneTimeTokenAuthenticator;
 use CakeDC\OAuthServer\Config\PluginConfig;
 use CakeDC\OAuthServer\Controller\OAuthController;
 use CakeDC\OAuthServer\Database\Type\UtcDateTimeType;
@@ -44,8 +43,8 @@ class PublicApiTest extends TestCase
             PluginConfig::class, ServerFactory::class, CakeTemplateRenderer::class, CakeConnectionsRenderer::class,
             CakeConsentRenderer::class, CakeErrorPageRenderer::class, UsersIntegration::class,
             PluginMessagesLoader::class, UtcDateTimeType::class, RbacPermissionsProvider::class,
-            CakeEventDispatcher::class, CakeLogger::class, RequestPaths::class, UsersOneTimeTokenAuthenticator::class,
-            OAuthController::class, PageCsp::class,
+            CakeEventDispatcher::class, CakeLogger::class, RequestPaths::class, OAuthController::class,
+            PageCsp::class,
         ];
         foreach ($internal as $class) {
             $this->assertStringContainsString('@internal', (string)(new ReflectionClass($class))->getDocComment(), $class);

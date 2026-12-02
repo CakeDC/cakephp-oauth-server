@@ -134,5 +134,5 @@ Events (the audit trail) are described in [events](events.md).
 - [ ] Backups of the `oauth_*` tables are encrypted. (`OrmStorage` runs on the connection of the plugin's tables
       and the people table is read through your own table, usually the `default` connection, so the database
       user of the application needs both; only a separate connection for the OAuth tables could narrow it.)
-- [ ] `bin/cake oauth check` has no warning about query logging leaking tokens: with cakedc/users, the
-      one-time login authenticator is the plugin's ([cakedc-users](cakedc-users.md#one-time-login-links)).
+- [ ] No authenticator of your own looks up a `token` parameter on the plugin's routes
+      ([cakedc-users](cakedc-users.md#one-time-login-links)).

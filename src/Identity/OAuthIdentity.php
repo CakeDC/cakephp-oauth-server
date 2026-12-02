@@ -11,6 +11,7 @@ use BadMethodCallException;
 use CakeDC\OAuth\Server\Token\ValidatedToken;
 use Error;
 use Psr\Http\Message\ServerRequestInterface;
+use Traversable;
 
 /**
  * The identity of a request authenticated with an OAuth token: behaves like the owner's own
@@ -103,6 +104,25 @@ final class OAuthIdentity implements IdentityInterface
         }
 
         return ['id' => $this->token->owner->subject];
+    }
+
+    /**
+     * The owner's own data as an array, as the entity of a session login gives it: without its hidden fields, and
+     * with nothing about the token. cakedc/auth asks every identity for it on CakePHP 4.
+     *
+     * @return array<array-key, mixed>
+     */
+    public function toArray(): array
+    {
+        $data = $this->getOriginalData();
+        if (is_array($data)) {
+            return $data;
+        }
+        if (method_exists($data, 'toArray')) {
+            return (array)$data->toArray();
+        }
+
+        return $data instanceof Traversable ? iterator_to_array($data) : ['id' => $this->getIdentifier()];
     }
 
     /**

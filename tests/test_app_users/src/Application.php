@@ -12,7 +12,7 @@ use Cake\Routing\Middleware\RoutingMiddleware;
 use Cake\Routing\RouteBuilder;
 use CakeDC\OAuthServer\OAuthServer;
 use CakeDC\OAuthServer\OAuthServerPlugin;
-use CakeDC\Users\UsersPlugin;
+use CakeDC\Users\Plugin as UsersPlugin;
 use Psr\Http\Message\ServerRequestInterface;
 
 /**
