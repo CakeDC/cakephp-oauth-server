@@ -9,7 +9,7 @@
     ],
     "require": {
         "php": ">=8.2",
-        "cakedc/oauth-server": "^1.0",
+        "cakedc/oauth-server": "^1.1",
         "cakephp/authentication": "^3.3.6",
         "cakephp/cakephp": "^5.1.10",
         "cakephp/migrations": "^4.0 || ^5.0"
@@ -27,7 +27,11 @@
         "cakephp/authorization": "The plugin's endpoints skip its authorization check by themselves"
     },
     "repositories": [
-        {"type": "path", "url": "../oauth-server", "options": {"symlink": true}}
+        {
+            "type": "path",
+            "url": "../oauth-server",
+            "options": {"symlink": true, "versions": {"cakedc/oauth-server": "1.x-dev"}}
+        }
     ],
     "autoload": {
         "psr-4": {"CakeDC\\OAuthServer\\": "src/"}

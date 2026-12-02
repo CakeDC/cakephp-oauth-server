@@ -79,7 +79,7 @@ class OrmStorageTest extends StorageContractTestCase
         $code = $this->makeCode($client);
         $storage->saveCode($code);
         $familyId = Uuid::v4();
-        $this->assertTrue($storage->consumeCode($code->id, $this->at(5), $familyId));
+        $this->assertTrue($storage->consumeCode($code->id, $this->instant(5), $familyId));
 
         try {
             $storage->saveCode($code);
@@ -89,8 +89,8 @@ class OrmStorageTest extends StorageContractTestCase
         }
 
         $stored = $storage->findCodeByHash($code->codeHash);
-        $this->assertEquals($this->at(5), $stored?->usedAt);
-        $this->assertFalse($storage->consumeCode($code->id, $this->at(9), $familyId));
+        $this->assertEquals($this->instant(5), $stored?->usedAt);
+        $this->assertFalse($storage->consumeCode($code->id, $this->instant(9), $familyId));
     }
 
     /**
@@ -103,7 +103,7 @@ class OrmStorageTest extends StorageContractTestCase
         $storage->saveClient($client);
         $token = $this->makeToken($client);
         $storage->saveToken($token);
-        $storage->revokeToken($token->id, $this->at(7));
+        $storage->revokeToken($token->id, $this->instant(7));
 
         try {
             $storage->saveToken($token);
@@ -112,7 +112,7 @@ class OrmStorageTest extends StorageContractTestCase
             // Expected.
         }
 
-        $this->assertEquals($this->at(7), $storage->findTokenById($token->id)?->revokedAt);
+        $this->assertEquals($this->instant(7), $storage->findTokenById($token->id)?->revokedAt);
     }
 
     /**
@@ -144,14 +144,14 @@ class OrmStorageTest extends StorageContractTestCase
             $client->id,
             'https://example.com/mcp',
             ['content:read'],
-            $this->at(100),
-            $this->at(100),
+            $this->instant(100),
+            $this->instant(100),
         ));
 
         $consents = $storage->findConsentsBySubject('42');
         $this->assertCount(1, $consents);
         $this->assertSame(['content:read'], $consents[0]->scopes);
-        $this->assertEquals($this->at(100), $consents[0]->modifiedAt);
+        $this->assertEquals($this->instant(100), $consents[0]->modifiedAt);
     }
 
     /**
@@ -187,9 +187,9 @@ class OrmStorageTest extends StorageContractTestCase
         $storage = $this->createStorage();
         $client = $this->makeClient(ClientType::Dynamic);
         $storage->saveClient($client);
-        $this->afterPruneSelectsItsCandidates(fn() => $storage->touchClient($client->id, $this->at(10 * 86400)));
+        $this->afterPruneSelectsItsCandidates(fn() => $storage->touchClient($client->id, $this->instant(10 * 86400)));
 
-        $result = $storage->prune($this->at(10 * 86400), 2 * 86400, 86400);
+        $result = $storage->prune($this->instant(10 * 86400), 2 * 86400, 86400);
 
         $this->assertSame(0, $result->clients);
         $kept = $storage->findClientById($client->id);
@@ -210,7 +210,7 @@ class OrmStorageTest extends StorageContractTestCase
         $token = $this->makeToken($client, TokenType::Refresh, expiresIn: 30 * 86400, createdAt: 10 * 86400);
         $this->afterPruneSelectsItsCandidates(fn() => $storage->saveToken($token));
 
-        $result = $storage->prune($this->at(10 * 86400), 2 * 86400, 86400);
+        $result = $storage->prune($this->instant(10 * 86400), 2 * 86400, 86400);
 
         $this->assertSame(0, $result->clients);
         $this->assertSame(0, $result->tokens);
