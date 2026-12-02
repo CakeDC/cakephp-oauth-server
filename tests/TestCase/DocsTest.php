@@ -195,6 +195,22 @@ class DocsTest extends TestCase
         $this->assertStringNotContainsString("\u{2013}", $this->changelog());
     }
 
+    /**
+     * Router::url() takes the prefix and the plugin of the current request for an array without them: on the consent
+     * and connections pages an example login would be looked for in this plugin, and the page would answer 404.
+     */
+    public function testTheExampleLoginUrlsDoNotDependOnTheRequest(): void
+    {
+        preg_match_all('/Router::url\(\[[^\]]*\]\)/', self::docs(), $matches);
+        $logins = array_filter($matches[0], fn(string $url): bool => str_contains($url, "'action' => 'login'"));
+
+        $this->assertNotSame([], $logins);
+        foreach ($logins as $url) {
+            $this->assertStringContainsString("'prefix' => false", $url);
+            $this->assertStringContainsString("'plugin' => null", $url);
+        }
+    }
+
     public function testNoPageSaysThatClientsSendNoCookies(): void
     {
         // Clients with a cookie jar (httpx in the MCP Python SDK) send back the CSRF cookie, and csrfSkip() allows
