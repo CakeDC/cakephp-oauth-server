@@ -4,9 +4,7 @@ declare(strict_types=1);
 namespace CakeDC\OAuthServer\Server;
 
 use Cake\Cache\Cache;
-use Cake\Http\ResponseFactory;
 use Cake\Http\ServerRequest;
-use Cake\Http\StreamFactory;
 use CakeDC\OAuth\Server\AuthorizationServer;
 use CakeDC\OAuth\Server\Client\Cimd\DnsResolverInterface;
 use CakeDC\OAuth\Server\Client\Cimd\HttpTransportInterface;
@@ -22,6 +20,8 @@ use CakeDC\OAuthServer\View\CakeConnectionsRenderer;
 use CakeDC\OAuthServer\View\CakeConsentRenderer;
 use CakeDC\OAuthServer\View\CakeErrorPageRenderer;
 use InvalidArgumentException;
+use Laminas\Diactoros\ResponseFactory;
+use Laminas\Diactoros\StreamFactory;
 use Psr\Clock\ClockInterface;
 use Psr\Http\Message\ServerRequestInterface;
 
@@ -107,6 +107,10 @@ final class ServerFactory
     /**
      * The client address used for rate limiting: Cake's, or 'unknown' where Cake has none.
      *
+     * Behind the proxies of `setTrustedProxies()` it is the last address of `X-Forwarded-For` that is not one of them,
+     * since each proxy adds the one it was called from at the end: what comes before it, the client may have written.
+     * Worked out here, so that it does not depend on the release of CakePHP.
+     *
      * @param \Psr\Http\Message\ServerRequestInterface $request The request.
      * @return string
      */
@@ -114,6 +118,18 @@ final class ServerFactory
     {
         if (!$request instanceof ServerRequest) {
             return ClientIp::fromServerParams($request);
+        }
+        $proxies = $request->trustProxy ? $request->getTrustedProxies() : [];
+        $forwarded = $proxies === [] ? '' : (string)$request->getEnv('HTTP_X_FORWARDED_FOR');
+        if ($forwarded !== '') {
+            foreach (array_reverse(array_map('trim', explode(',', $forwarded))) as $address) {
+                if ($address !== '' && !in_array($address, $proxies, true)) {
+                    return $address;
+                }
+            }
+
+            // Only proxies in the header: one of them asks on its own.
+            return (string)$request->getEnv('REMOTE_ADDR') ?: 'unknown';
         }
         $ip = $request->clientIp();
 

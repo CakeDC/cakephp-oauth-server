@@ -30,7 +30,7 @@ class AuthorizationFlowTest extends TestCase
     private const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
     private const EVIL = 'https://evil.example/login';
 
-    protected array $fixtures = Fixtures::ALL;
+    protected $fixtures = Fixtures::ALL;
 
     /**
      * @var array<string, mixed>

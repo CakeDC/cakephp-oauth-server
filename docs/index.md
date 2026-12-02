@@ -36,19 +36,20 @@ library `cakedc/oauth-server`, whose documentation covers the OAuth side in dept
   `oauth.register`, `oauth.revoke`, `oauth.introspect` and `oauth.connections`, so you can link to them:
   `Router::url(['_name' => 'oauth.connections'])`.
 - `OrmStorage` keeps clients, codes, tokens and consents in four tables (`oauth_clients`,
-  `oauth_authorization_codes`, `oauth_tokens`, `oauth_consents`) through the Cake ORM.
+  `oauth_authorization_codes`, `oauth_tokens`, `oauth_consents`, or with another
+  [prefix](configuration.md#tableprefix)) through the Cake ORM.
 - `OAuthServer` is the static entry point: `OAuthServer::server()`, `OAuthServer::reset()`,
   `OAuthServer::csrfSkip()`, `OAuthServer::token()` and `OAuthServer::rbacPermissions()`.
 
 ## Public API
 
-The supported surface, which follows semantic versioning from 1.0.0, is: `OAuthServerPlugin`, `OAuthServer`,
+The supported surface, which follows semantic versioning from 1.1.0, is: `OAuthServerPlugin`, `OAuthServer`,
 `TokenAuthenticator` (except `resolve()`, which `oauth check` uses) and `OAuthServerTokenAuthenticator`, `OAuthIdentity`, `OrmStorage`, `OrmUserProvider`,
 `SessionUserContext`, `QuotedName` (prints a client-chosen name in template overrides,
 [pages](pages.md#variables)), the Table and Entity classes (no entity field is mass assignable and the hashes are hidden;
 pass `accessibleFields` when you patch one), the commands and `OAuthTestTrait`, the route names, plus the
 configuration keys and events documented here. Everything else (`OAuthController`, `PluginConfig`,
-`ServerFactory`, `PageCsp`, the `Cake*Renderer` classes and `CakeTemplateRenderer`, `UsersIntegration`, `UsersOneTimeTokenAuthenticator`, `PluginMessagesLoader`,
+`ServerFactory`, `PageCsp`, the `Cake*Renderer` classes and `CakeTemplateRenderer`, `UsersIntegration`, `PluginMessagesLoader`,
 `UtcDateTimeType`, `RbacPermissionsProvider`, the event dispatcher and the logger) is marked `@internal` and may
-change in any release. `RbacPermissionsProvider` and `CakeDC/OAuthServer.UsersOneTimeToken` stay referenced by
-name in the cakedc/users configuration; those values are configuration, the classes themselves are not API.
+change in any release. `RbacPermissionsProvider` stays referenced by name in the cakedc/users configuration; that
+value is configuration, the class itself is not API.

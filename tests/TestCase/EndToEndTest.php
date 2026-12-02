@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace CakeDC\OAuthServer\Test\TestCase;
 
-use Cake\Console\TestSuite\ConsoleIntegrationTestTrait;
 use Cake\Core\Configure;
 use Cake\Log\Log;
 use Cake\TestSuite\IntegrationTestTrait;
@@ -11,6 +10,7 @@ use Cake\TestSuite\TestCase;
 use CakeDC\OAuth\Server\Grant\Pkce;
 use CakeDC\OAuth\Server\Testing\FrozenClock;
 use CakeDC\OAuthServer\OAuthServer;
+use CakeDC\OAuthServer\Test\Support\ConsoleTestTrait;
 use CakeDC\OAuthServer\Test\Support\FakeDns;
 use CakeDC\OAuthServer\Test\Support\FakeTransport;
 use CakeDC\OAuthServer\Test\Support\Fixtures;
@@ -19,7 +19,7 @@ use CakeDC\OAuthServer\TestSuite\OAuthTestTrait;
 
 class EndToEndTest extends TestCase
 {
-    use ConsoleIntegrationTestTrait;
+    use ConsoleTestTrait;
     use IntegrationTestTrait;
     use OAuthTestTrait;
 
@@ -27,7 +27,7 @@ class EndToEndTest extends TestCase
     private const CLAUDE = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
     private const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
 
-    protected array $fixtures = Fixtures::ALL;
+    protected $fixtures = Fixtures::ALL;
 
     /**
      * @var array<string, mixed>

@@ -17,9 +17,12 @@ use Throwable;
 final class CakeLogger extends AbstractLogger
 {
     /**
-     * @inheritDoc
+     * @param mixed $level A PSR-3 level.
+     * @param \Stringable|string $message The message, with `{placeholders}`.
+     * @param array<string, mixed> $context Values for the placeholders, and the exception.
+     * @return void
      */
-    public function log($level, string|Stringable $message, array $context = []): void
+    public function log(mixed $level, string|Stringable $message, array $context = []): void
     {
         $levels = ['emergency', 'alert', 'critical', 'error', 'warning', 'notice', 'info', 'debug'];
         if (!is_string($level) || !in_array($level, $levels, true)) {

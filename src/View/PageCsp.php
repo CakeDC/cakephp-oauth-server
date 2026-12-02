@@ -3,10 +3,10 @@ declare(strict_types=1);
 
 namespace CakeDC\OAuthServer\View;
 
-use Cake\Http\ResponseFactory;
-use Cake\Http\StreamFactory;
 use CakeDC\OAuth\Server\Http\HttpResponder;
 use CakeDC\OAuthServer\Config\PluginConfig;
+use Laminas\Diactoros\ResponseFactory;
+use Laminas\Diactoros\StreamFactory;
 
 /**
  * The Content-Security-Policy of the consent, error and connections pages when they render in the application's

@@ -9,15 +9,20 @@ declare(strict_types=1);
  * OAUTH_PRUNE_DB_URL, the clock from the first argument.
  */
 
+use Cake\Core\Configure;
 use Cake\Database\Driver\Postgres;
 use Cake\Datasource\ConnectionManager;
 use CakeDC\OAuthServer\Storage\OrmStorage;
+use CakeDC\OAuthServer\Test\Support\TableNames;
 
 // Errors and deprecations (CakePHP 5.1 on PHP 8.5 with the lowest dependencies prints some) go to stderr.
 ini_set('display_errors', 'stderr');
 
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
 
+if (TableNames::configuredPrefix() !== null) {
+    Configure::write('OAuthServer.tablePrefix', TableNames::configuredPrefix());
+}
 date_default_timezone_set('UTC');
 ConnectionManager::setConfig('default', [
     'url' => (string)getenv('OAUTH_PRUNE_DB_URL'),

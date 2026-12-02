@@ -5,12 +5,12 @@ namespace CakeDC\OAuthServer\Test\TestCase\Command;
 
 use Cake\Cache\Cache;
 use Cake\Console\ConsoleIo;
-use Cake\Console\TestSuite\ConsoleIntegrationTestTrait;
 use Cake\Console\TestSuite\StubConsoleOutput;
 use Cake\Core\Configure;
 use Cake\Database\Driver\Mysql;
 use Cake\Database\Driver\Postgres;
 use Cake\Datasource\ConnectionManager;
+use Cake\Log\Engine\ArrayLog;
 use Cake\Log\Log;
 use Cake\Routing\Router;
 use Cake\TestSuite\TestCase;
@@ -23,13 +23,17 @@ use CakeDC\OAuth\Server\Support\Uuid;
 use CakeDC\OAuth\Server\Token\TokenGenerator;
 use CakeDC\OAuthServer\Command\OAuthCheckCommand;
 use CakeDC\OAuthServer\OAuthServer;
+use CakeDC\OAuthServer\Test\Support\ConsoleTestTrait;
 use CakeDC\OAuthServer\Test\Support\Fixtures;
+use CakeDC\OAuthServer\Test\Support\PlainLogger;
+use CakeDC\OAuthServer\Test\Support\TableNames;
+use ReflectionProperty;
 
 class CommandsTest extends TestCase
 {
-    use ConsoleIntegrationTestTrait;
+    use ConsoleTestTrait;
 
-    protected array $fixtures = Fixtures::ALL;
+    protected $fixtures = Fixtures::ALL;
 
     protected function setUp(): void
     {
@@ -259,6 +263,22 @@ class CommandsTest extends TestCase
         $this->assertOutputContains('[WARN] Issuer');
     }
 
+    public function testCheckReportsAMissingSaltLikeAShortOne(): void
+    {
+        $property = new ReflectionProperty(Security::class, '_salt');
+        $salt = Security::getSalt();
+        $property->setValue(null, null);
+        try {
+            $this->exec('oauth check');
+        } finally {
+            Security::setSalt($salt);
+        }
+
+        $this->assertExitError();
+        $this->assertOutputContains('[FAIL] Secret: OAuthServer.secret is not set and Security.salt is missing');
+        $this->assertOutputContains('[FAIL] Configuration: Security.salt is missing');
+    }
+
     public function testCheckReportsAMissingBaseUrlWithoutCrashing(): void
     {
         Configure::write('App.fullBaseUrl', false);
@@ -466,45 +486,58 @@ class CommandsTest extends TestCase
         }
 
         $this->assertExitError();
-        $this->assertOutputContains('[FAIL] Tables: missing oauth_clients');
+        $this->assertOutputContains('[FAIL] Tables: missing ' . TableNames::of('clients'));
         $this->assertOutputContains('connection "oauth_check_empty"');
+    }
+
+    public function testCheckNamesTheTablesWithTheConfiguredPrefix(): void
+    {
+        // Set after migrating: nothing renames the tables.
+        Configure::write('OAuthServer.tablePrefix', 'other_');
+
+        $this->exec('oauth check');
+
+        $this->assertExitError();
+        $this->assertOutputContains(
+            '[FAIL] Tables: missing other_clients, other_authorization_codes, other_tokens, other_consents',
+        );
     }
 
     public function testCheckFailsWhenAUniqueIndexIsMissing(): void
     {
         $connection = ConnectionManager::get('default');
         $driver = $connection->getDriver();
+        $tokens = TableNames::of('tokens');
         $connection->execute($driver instanceof Mysql
-            ? 'DROP INDEX oauth_tokens_token_hash ON oauth_tokens'
-            : 'DROP INDEX oauth_tokens_token_hash');
+            ? "DROP INDEX {$tokens}_token_hash ON {$tokens}"
+            : "DROP INDEX {$tokens}_token_hash");
         try {
             $this->exec('oauth check');
         } finally {
-            $connection->execute('CREATE UNIQUE INDEX oauth_tokens_token_hash ON oauth_tokens (token_hash)');
+            $connection->execute("CREATE UNIQUE INDEX {$tokens}_token_hash ON {$tokens} (token_hash)");
         }
 
         $this->assertExitError();
         $this->assertOutputContains('[FAIL] Tables');
-        $this->assertOutputContains('oauth_tokens (token_hash)');
+        $this->assertOutputContains($tokens . ' (token_hash)');
     }
 
     public function testCheckWarnsWhenTheSubjectIndexOfTheCodesIsMissing(): void
     {
         $connection = ConnectionManager::get('default');
         $driver = $connection->getDriver();
+        $codes = TableNames::of('authorization_codes');
         $connection->execute($driver instanceof Mysql
-            ? 'DROP INDEX oauth_authorization_codes_subject ON oauth_authorization_codes'
-            : 'DROP INDEX oauth_authorization_codes_subject');
+            ? "DROP INDEX {$codes}_subject ON {$codes}"
+            : "DROP INDEX {$codes}_subject");
         try {
             $this->exec('oauth check');
         } finally {
-            $connection->execute(
-                'CREATE INDEX oauth_authorization_codes_subject ON oauth_authorization_codes (subject)',
-            );
+            $connection->execute("CREATE INDEX {$codes}_subject ON {$codes} (subject)");
         }
 
         $this->assertOutputContains('[WARN] Tables');
-        $this->assertOutputContains('oauth_authorization_codes (subject)');
+        $this->assertOutputContains($codes . ' (subject)');
         $this->assertOutputContains(
             'run bin/cake migrations migrate -p CakeDC/OAuthServer, or copy '
             . 'config/Migrations/20261017120000_AddOAuthCodesSubjectIndex.php into the application\'s '
@@ -698,12 +731,13 @@ class CommandsTest extends TestCase
     public function testCheckFailsWhenTheFamilyColumnIsMissing(): void
     {
         $connection = ConnectionManager::get('default');
-        $connection->execute('ALTER TABLE oauth_tokens DROP COLUMN family_started_at');
+        $tokens = TableNames::of('tokens');
+        $connection->execute("ALTER TABLE {$tokens} DROP COLUMN family_started_at");
         try {
             $this->exec('oauth check');
         } finally {
             $type = $connection->getDriver() instanceof Postgres ? 'TIMESTAMP(0)' : 'DATETIME';
-            $connection->execute('ALTER TABLE oauth_tokens ADD COLUMN family_started_at ' . $type . ' NULL');
+            $connection->execute("ALTER TABLE {$tokens} ADD COLUMN family_started_at {$type} NULL");
         }
 
         $this->assertExitError();
@@ -718,16 +752,17 @@ class CommandsTest extends TestCase
     public function testCheckFailsWhenTheRotationSealColumnIsMissing(): void
     {
         $connection = ConnectionManager::get('default');
-        $connection->execute('ALTER TABLE oauth_tokens DROP COLUMN rotation_seal');
+        $tokens = TableNames::of('tokens');
+        $connection->execute("ALTER TABLE {$tokens} DROP COLUMN rotation_seal");
         try {
             $this->exec('oauth check');
         } finally {
-            $connection->execute('ALTER TABLE oauth_tokens ADD COLUMN rotation_seal TEXT NULL');
+            $connection->execute("ALTER TABLE {$tokens} ADD COLUMN rotation_seal TEXT NULL");
         }
 
         $this->assertExitError();
         $this->assertOutputContains('[FAIL] Tables');
-        $this->assertOutputContains('oauth_tokens.rotation_seal');
+        $this->assertOutputContains($tokens . '.rotation_seal');
     }
 
     public function testCheckReportsTheLoggingEngine(): void
@@ -740,17 +775,18 @@ class CommandsTest extends TestCase
     public function testCheckHintsAtCopyingTheMigrationWhenATableIsMissing(): void
     {
         $connection = ConnectionManager::get('default');
-        $connection->execute('ALTER TABLE oauth_consents RENAME TO oauth_consents_gone');
+        $consents = TableNames::of('consents');
+        $connection->execute("ALTER TABLE {$consents} RENAME TO {$consents}_gone");
         try {
             $this->exec('oauth check');
         } finally {
-            $connection->execute('ALTER TABLE oauth_consents_gone RENAME TO oauth_consents');
+            $connection->execute("ALTER TABLE {$consents}_gone RENAME TO {$consents}");
         }
 
         $this->assertExitError();
         // Both ways the installation documents: the plugin's migrations, or copies among the application's own.
         $this->assertOutputContains(
-            '[FAIL] Tables: missing oauth_consents; run bin/cake migrations migrate -p CakeDC/OAuthServer, or copy '
+            '[FAIL] Tables: missing ' . $consents . '; run bin/cake migrations migrate -p CakeDC/OAuthServer, or copy '
             . 'the plugin migrations into the application (config/Migrations) and run bin/cake migrations migrate',
         );
     }
@@ -787,7 +823,13 @@ class CommandsTest extends TestCase
         $this->assertOutputContains('mixed.example.net, An application on this computer');
     }
 
-    public function testCheckWarnsWhenNoEngineHandlesTheOauthScope(): void
+    /**
+     * The output of `oauth check` with only these log engines. The command runs directly: booting the plugin
+     * registers its own engine.
+     *
+     * @param array<string, mixed> $engines Log configurations by name.
+     */
+    private function checkWithLogEngines(array $engines): string
     {
         $saved = [];
         foreach (Log::configured() as $name) {
@@ -796,7 +838,9 @@ class CommandsTest extends TestCase
         }
         $out = new StubConsoleOutput();
         try {
-            // Run the command directly: booting the plugin registers its own engine.
+            foreach ($engines as $name => $config) {
+                Log::setConfig($name, $config);
+            }
             (new OAuthCheckCommand())->run([], new ConsoleIo($out, new StubConsoleOutput()));
         } finally {
             foreach (Log::configured() as $name) {
@@ -807,6 +851,34 @@ class CommandsTest extends TestCase
             }
         }
 
-        $this->assertStringContainsString('[WARN] Logging', implode("\n", $out->messages()));
+        return implode("\n", $out->messages());
+    }
+
+    public function testCheckWarnsWhenNoEngineHandlesTheOauthScope(): void
+    {
+        $this->assertStringContainsString('[WARN] Logging', $this->checkWithLogEngines([]));
+        // The engines of the application skeleton take only the messages without a scope.
+        $this->assertStringContainsString(
+            '[WARN] Logging',
+            $this->checkWithLogEngines(['error' => ['className' => ArrayLog::class, 'scopes' => false]]),
+        );
+    }
+
+    public function testCheckNamesTheEngineThatHandlesTheOauthScope(): void
+    {
+        $engines = [
+            ['className' => ArrayLog::class, 'scopes' => ['oauth']],
+            ['className' => ArrayLog::class, 'scopes' => []],
+            ['className' => ArrayLog::class, 'scopes' => null],
+            ['className' => ArrayLog::class],
+            new PlainLogger(),
+        ];
+        foreach ($engines as $number => $engine) {
+            $this->assertStringContainsString(
+                '[PASS] Logging: the "mine" log engine receives the oauth scope',
+                $this->checkWithLogEngines(['mine' => $engine]),
+                'engine ' . $number,
+            );
+        }
     }
 }

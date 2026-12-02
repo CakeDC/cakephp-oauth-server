@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace CakeDC\OAuthServer\Config;
 
 use Cake\Core\Configure;
-use Cake\Core\Exception\CakeException;
 use Cake\Core\Plugin;
 use Cake\Utility\Security;
 use CakeDC\OAuth\Server\Config\ServerConfig;
@@ -12,6 +11,7 @@ use CakeDC\OAuth\Server\Resource\ResourceIdentifier;
 use CakeDC\OAuthServer\Http\RequestPaths;
 use CakeDC\OAuthServer\Identity\OrmUserProvider;
 use InvalidArgumentException;
+use RuntimeException;
 use SensitiveParameter;
 use Throwable;
 
@@ -22,6 +22,11 @@ use Throwable;
  */
 final class PluginConfig
 {
+    /**
+     * What the tables are called unless `OAuthServer.tablePrefix` says otherwise: `oauth_clients` and so on.
+     */
+    public const DEFAULT_TABLE_PREFIX = 'oauth_';
+
     private const PLUGIN_SECTIONS = [
         'userProvider' => ['className', 'table', 'finder', 'displayField', 'canAuthorize', 'scopes', 'forClient'],
         'login' => ['url', 'redirectParam', 'identityAttribute'],
@@ -30,6 +35,7 @@ final class PluginConfig
         'users' => ['resource'],
         'tokenPaths' => [],
         'csrfCookieName' => [],
+        'tablePrefix' => [],
     ];
 
     /**
@@ -230,8 +236,8 @@ final class PluginConfig
     }
 
     /**
-     * Validates the plugin settings the server itself does not read (`users` and `tokenPaths`), so an invalid
-     * one keeps the server from being built like any other invalid setting.
+     * Validates the plugin settings the server itself does not read (`users`, `tokenPaths`, `csrfCookieName` and
+     * `tablePrefix`), so an invalid one keeps the server from being built like any other invalid setting.
      *
      * @return void
      * @throws \InvalidArgumentException
@@ -245,6 +251,7 @@ final class PluginConfig
         }
         $this->usersResource();
         $this->csrfCookieName();
+        $this->tablePrefix();
         if (isset($this->settings['tokenPaths'])) {
             $this->resourcePaths();
         }
@@ -330,7 +337,7 @@ final class PluginConfig
     {
         try {
             $salt = Security::getSalt();
-        } catch (CakeException) {
+        } catch (RuntimeException) {
             $salt = '';
         }
         if (strlen($salt) < 32) {
@@ -440,6 +447,32 @@ final class PluginConfig
         }
 
         return $name;
+    }
+
+    /**
+     * What the names of the plugin's tables start with: `OAuthServer.tablePrefix`, default `oauth_`. The table
+     * classes, the migrations and `oauth check` build every table name from it.
+     *
+     * It reads only its own key, so the migrations and `oauth check` have it when the rest of the configuration is
+     * broken. The length leaves room for the names of the indexes, which take the prefix too (PostgreSQL cuts a
+     * name at 63 characters).
+     *
+     * @return string
+     * @throws \InvalidArgumentException When the setting is there and is not a valid prefix, null included.
+     */
+    public function tablePrefix(): string
+    {
+        $prefix = array_key_exists('tablePrefix', $this->settings)
+            ? $this->settings['tablePrefix']
+            : self::DEFAULT_TABLE_PREFIX;
+        if (!is_string($prefix) || preg_match('/^[a-z][a-z0-9_]{0,19}\z/', $prefix) !== 1) {
+            throw new InvalidArgumentException(
+                '"OAuthServer.tablePrefix" must start with a lowercase letter and have only lowercase letters, '
+                . 'digits and "_", 20 characters at most.',
+            );
+        }
+
+        return $prefix;
     }
 
     /**

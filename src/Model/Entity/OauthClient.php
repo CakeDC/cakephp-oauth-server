@@ -15,10 +15,10 @@ class OauthClient extends Entity
     /**
      * @var array<string, bool>
      */
-    protected array $_accessible = ['*' => false];
+    protected $_accessible = ['*' => false];
 
     /**
      * @var list<string>
      */
-    protected array $_hidden = ['secret_hash'];
+    protected $_hidden = ['secret_hash'];
 }

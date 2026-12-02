@@ -9,6 +9,7 @@ use Cake\Log\Log;
 use Cake\TestSuite\TestCase;
 use CakeDC\OAuthServer\Log\CakeLogger;
 use CakeDC\OAuthServer\OAuthServerPlugin;
+use CakeDC\OAuthServer\Test\Support\PlainLogger;
 use CakeDC\OAuthServer\Test\Support\UnbuildableLog;
 use Psr\Log\InvalidArgumentException;
 use RuntimeException;
@@ -78,8 +79,9 @@ class CakeLoggerTest extends TestCase
     {
         Log::drop('debug');
         Log::drop('error');
-        Log::setConfig('debug', ['className' => ArrayLog::class, 'levels' => ['notice', 'info', 'debug'], 'scopes' => null]);
-        Log::setConfig('error', ['className' => ArrayLog::class, 'levels' => ['warning', 'error'], 'scopes' => null]);
+        // The engines of the application skeleton: `false` takes only the messages without a scope.
+        Log::setConfig('debug', ['className' => ArrayLog::class, 'levels' => ['notice', 'info', 'debug'], 'scopes' => false]);
+        Log::setConfig('error', ['className' => ArrayLog::class, 'levels' => ['warning', 'error'], 'scopes' => false]);
 
         (new OAuthServerPlugin())->bootstrap($this->createStub(PluginApplicationInterface::class));
         (new CakeLogger())->error('endpoint failed');
@@ -150,5 +152,44 @@ class CakeLoggerTest extends TestCase
 
         $this->assertNull(Log::getConfig('oauth'));
         $this->assertStringContainsString('endpoint failed', $this->lines('oauth_test'));
+    }
+
+    public function testNullScopesTakeEveryMessageOnCakePhp4(): void
+    {
+        Log::setConfig('oauth_test', ['className' => ArrayLog::class, 'scopes' => null]);
+
+        (new OAuthServerPlugin())->bootstrap($this->createStub(PluginApplicationInterface::class));
+        (new CakeLogger())->error('endpoint failed');
+
+        $this->assertNull(Log::getConfig('oauth'));
+        $this->assertStringContainsString('endpoint failed', $this->lines('oauth_test'));
+    }
+
+    /**
+     * @dataProvider plainLoggers
+     */
+    public function testALoggerThatIsNotACakeEngineTakesEveryMessageOnCakePhp4(PlainLogger|array $config): void
+    {
+        Log::setConfig('oauth_test', $config);
+
+        (new OAuthServerPlugin())->bootstrap($this->createStub(PluginApplicationInterface::class));
+        (new CakeLogger())->error('endpoint failed');
+
+        $this->assertNull(Log::getConfig('oauth'));
+        $logger = Log::engine('oauth_test');
+        $this->assertInstanceOf(PlainLogger::class, $logger);
+        $this->assertSame(['endpoint failed'], $logger->lines);
+    }
+
+    /**
+     * @return array<string, array{\CakeDC\OAuthServer\Test\Support\PlainLogger|array<string, mixed>}>
+     */
+    public static function plainLoggers(): array
+    {
+        return [
+            'an instance' => [new PlainLogger()],
+            'a class name' => [['className' => PlainLogger::class]],
+            'a class name with scopes nobody reads' => [['className' => PlainLogger::class, 'scopes' => ['other']]],
+        ];
     }
 }

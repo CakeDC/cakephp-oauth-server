@@ -5,10 +5,10 @@ resource server and this plugin is the authorization server. The core's [mcp](ht
 page has the complete picture, with a full example for the official MCP PHP SDK (`mcp/sdk`); this page
 shows how the pieces map to CakePHP.
 
-`cakedc/cakephp-mcp` is the CakePHP plugin for building MCP servers. From 2.0.0 its `oauth` mode
+`cakedc/cakephp-mcp` is the CakePHP plugin for building MCP servers. From 1.2.0 its `oauth` mode
 (`Mcp.auth.mode`) wires this plugin in for you: it serves the protected resource metadata, validates the tokens
 of this server for the MCP endpoint and hands your tools the person who signed in. Follow its
-[OAuth guide](https://github.com/CakeDC/cakephp-mcp/blob/2.next-cake5/docs/oauth.md) when you build your server
+[OAuth guide](https://github.com/CakeDC/cakephp-mcp/blob/1.next-cake4/docs/oauth.md) when you build your server
 with it. The steps below connect any other MCP server built on `mcp/sdk` by hand.
 
 ## 1. Declare the endpoint as a resource

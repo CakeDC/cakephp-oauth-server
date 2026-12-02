@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace CakeDC\OAuthServer\Test\Support;
 
 use Cake\Cache\CacheEngine;
-use DateInterval;
 use RuntimeException;
 
 /**
@@ -12,12 +11,12 @@ use RuntimeException;
  */
 final class BrokenCacheEngine extends CacheEngine
 {
-    public function get(string $key, mixed $default = null): mixed
+    public function get($key, $default = null): mixed
     {
         throw new RuntimeException('Connection refused');
     }
 
-    public function set(string $key, mixed $value, DateInterval|int|null $ttl = null): bool
+    public function set($key, $value, $ttl = null): bool
     {
         throw new RuntimeException('Connection refused');
     }
@@ -32,7 +31,7 @@ final class BrokenCacheEngine extends CacheEngine
         throw new RuntimeException('Connection refused');
     }
 
-    public function delete(string $key): bool
+    public function delete($key): bool
     {
         throw new RuntimeException('Connection refused');
     }

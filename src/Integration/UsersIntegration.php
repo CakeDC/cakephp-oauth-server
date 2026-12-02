@@ -5,10 +5,8 @@ namespace CakeDC\OAuthServer\Integration;
 
 use Cake\Core\Configure;
 use Cake\Http\ServerRequest;
-use CakeDC\Auth\Authenticator\OneTimeTokenAuthenticator;
 use CakeDC\Auth\Rbac\Rbac;
 use CakeDC\Auth\Rbac\RbacInterface;
-use CakeDC\OAuthServer\Authenticator\UsersOneTimeTokenAuthenticator;
 use CakeDC\OAuthServer\Config\PluginConfig;
 use Throwable;
 
@@ -20,17 +18,8 @@ use Throwable;
 final class UsersIntegration
 {
     /**
-     * cakedc/auth's one-time login authenticator, which the integration replaces with
-     * UsersOneTimeTokenAuthenticator.
-     */
-    private const ONE_TIME_TOKEN = ['CakeDC/Auth.OneTimeToken', OneTimeTokenAuthenticator::class];
-
-    private const GUARDED_ONE_TIME_TOKEN = 'CakeDC/OAuthServer.UsersOneTimeToken';
-
-    /**
      * Registers the token authenticator (in front of the others) and the RBAC rules provider, keeping
-     * what the application set, and keeps cakedc/auth's one-time login from reading the tokens sent to the
-     * OAuth endpoints.
+     * what the application set.
      *
      * The authenticator validates against `OAuthServer.users.resource` when set, otherwise against the
      * server's default resource, and only below the paths `OAuthServer.tokenPaths` gives that resource,
@@ -57,9 +46,6 @@ final class UsersIntegration
             $others = Configure::read('Auth.Authenticators');
             $others = is_array($others) ? $others : [];
             Configure::write('Auth.Authenticators', ['OAuthServerToken' => $settings] + $others);
-        }
-        if (in_array(Configure::read('Auth.Authenticators.OneTimeToken.className'), self::ONE_TIME_TOKEN, true)) {
-            Configure::write('Auth.Authenticators.OneTimeToken.className', self::GUARDED_ONE_TIME_TOKEN);
         }
         // Rules cannot be put in Configure: cakedc/auth replaces them when it loads `config/permissions.php`.
         // The RbacPolicy of cakedc/users hands its `adapter` settings to Rbac.
@@ -88,32 +74,6 @@ final class UsersIntegration
         } catch (Throwable) {
             return [];
         }
-    }
-
-    /**
-     * Whether the one-time login authenticator of cakedc/auth (which reads `token` from every request) is the
-     * plugin's guarded one, or the reason it is not.
-     *
-     * @return string|null Null when it is guarded or not configured; otherwise what `oauth check` warns about.
-     */
-    public static function oneTimeTokenWarning(): ?string
-    {
-        $configured = Configure::read('Auth.Authenticators.OneTimeToken');
-        if ($configured === null) {
-            return null;
-        }
-        $class = is_array($configured) ? ($configured['className'] ?? null) : $configured;
-        if ($class === self::GUARDED_ONE_TIME_TOKEN || $class === UsersOneTimeTokenAuthenticator::class) {
-            return null;
-        }
-
-        return sprintf(
-            'the one-time login authenticator (Auth.Authenticators.OneTimeToken, %s) reads a "token" parameter '
-            . 'on every route, so tokens sent to the revoke and introspect endpoints reach the users table and the '
-            . 'query log; use %s or load CakeDC/Users before this plugin',
-            is_string($class) ? $class : 'no className',
-            self::GUARDED_ONE_TIME_TOKEN,
-        );
     }
 
     /**

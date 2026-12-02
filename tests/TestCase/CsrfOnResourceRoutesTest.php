@@ -3,12 +3,12 @@ declare(strict_types=1);
 
 namespace CakeDC\OAuthServer\Test\TestCase;
 
-use Cake\Console\TestSuite\ConsoleIntegrationTestTrait;
 use Cake\Core\Configure;
 use Cake\TestSuite\IntegrationTestTrait;
 use Cake\TestSuite\TestCase;
 use CakeDC\OAuth\Server\Testing\FrozenClock;
 use CakeDC\OAuthServer\OAuthServer;
+use CakeDC\OAuthServer\Test\Support\ConsoleTestTrait;
 use CakeDC\OAuthServer\Test\Support\Fixtures;
 use CakeDC\OAuthServer\TestSuite\OAuthTestTrait;
 
@@ -20,7 +20,7 @@ use CakeDC\OAuthServer\TestSuite\OAuthTestTrait;
  */
 class CsrfOnResourceRoutesTest extends TestCase
 {
-    use ConsoleIntegrationTestTrait;
+    use ConsoleTestTrait;
     use IntegrationTestTrait;
     use OAuthTestTrait;
 
@@ -33,7 +33,7 @@ class CsrfOnResourceRoutesTest extends TestCase
 
     private const MCP_METADATA = 'http://localhost/.well-known/oauth-protected-resource/mcp';
 
-    protected array $fixtures = Fixtures::ALL;
+    protected $fixtures = Fixtures::ALL;
 
     protected function setUp(): void
     {
@@ -148,8 +148,8 @@ class CsrfOnResourceRoutesTest extends TestCase
         $this->assertResponseOk();
 
         $clock->advance(2 * 86400);
-        $this->withOAuthToken($token);
         $this->configRequest(['headers' => ['Content-Type' => 'application/json']]);
+        $this->withOAuthToken($token);
         $this->post('/mcp', '{"jsonrpc":"2.0","id":3,"method":"tools/list"}');
 
         $this->assertResponseCode(401);
@@ -246,15 +246,15 @@ class CsrfOnResourceRoutesTest extends TestCase
         $this->oauthReplaceServices(clock: $clock);
         $token = $this->oauthTokenFor(1, ['content:read'], 'http://localhost/mcp');
 
-        $this->withOAuthToken($token);
         $this->configRequest(['headers' => ['Content-Type' => 'application/json']]);
+        $this->withOAuthToken($token);
         $this->post('/mcp', '{"jsonrpc":"2.0","id":2,"method":"tools/list"}');
         $this->assertResponseOk();
         $this->assertResponseContains('"id":1');
 
         $clock->advance(2 * 86400);
-        $this->withOAuthToken($token);
         $this->configRequest(['headers' => ['Content-Type' => 'application/json']]);
+        $this->withOAuthToken($token);
         $this->post('/mcp', '{"jsonrpc":"2.0","id":3,"method":"tools/list"}');
 
         $this->assertResponseCode(401);

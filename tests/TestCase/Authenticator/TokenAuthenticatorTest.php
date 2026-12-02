@@ -29,7 +29,7 @@ class TokenAuthenticatorTest extends TestCase
     use OAuthTestTrait;
     use IntegrationTestTrait;
 
-    protected array $fixtures = Fixtures::ALL;
+    protected $fixtures = Fixtures::ALL;
 
     protected function setUp(): void
     {

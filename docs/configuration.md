@@ -208,6 +208,25 @@ cookie. `SessionCsrfProtectionMiddleware` sets no such cookie, so the setting do
 ([installation](installation.md#csrf)). The session cookie's name (`Session.cookie`, else `session_name()`) is
 refused too: it would make session requests on the token paths count as having no credential.
 
+### `tablePrefix`
+
+What the names of the plugin's tables start with. Default `oauth_`: the tables are `oauth_clients`,
+`oauth_authorization_codes`, `oauth_tokens` and `oauth_consents`. Change it when your application already has a table
+with one of those names:
+
+```php
+'tablePrefix' => 'oauth_server_',
+```
+
+It must start with a lowercase letter and have only lowercase letters, digits and `_`, 20 characters at most.
+Anything else is an invalid setting like any other ([an invalid configuration](#an-invalid-configuration)). The
+indexes and foreign keys take the prefix too. The columns do not: `oauth_client_id` is always called that.
+
+Set it before the first migration. Changing it later renames nothing: the plugin looks for tables that do not exist,
+so signing in, the token endpoint and every token answer 500, and `bin/cake oauth check` says which tables are
+missing. To change it on an installation in use, rename the four tables yourself at the same time. Their indexes may
+keep the old names.
+
 ### Replacing services in tests
 
 The configuration holds production settings only. To replace the clock, the metadata document transport or the
@@ -234,8 +253,8 @@ DNS resolver in a test, use `OAuthTestTrait::oauthReplaceServices()` ([testing](
 
 An invalid `OAuthServer` setting of any kind (an http issuer behind a TLS proxy, a resource declared with a
 string instead of an array, a `Security.salt` shorter than 32 characters without `OAuthServer.secret`, an
-unknown key, an invalid `users`, `tokenPaths` or `csrfCookieName` value) keeps the server from being built. It
-never takes the application down:
+unknown key, an invalid `users`, `tokenPaths`, `csrfCookieName` or `tablePrefix` value) keeps the server from being
+built. It never takes the application down:
 
 | Where | What happens |
 | --- | --- |

@@ -1,6 +1,6 @@
 # CakeDC OAuth Server for CakePHP
 
-An OAuth 2.1 authorization server for CakePHP 5 applications. It lets AI assistants (claude.ai, Claude
+An OAuth 2.1 authorization server for CakePHP 4 applications. It lets AI assistants (claude.ai, Claude
 Code, other MCP clients) and your own programs get access tokens for your application's people. People
 sign in with the login your application already has, approve what a client may do on a consent page, and
 review or revoke their connections on a connections page.
@@ -13,27 +13,40 @@ the pages, console commands, events on Cake's event manager and a test trait. Th
 endpoint reference, the security model and the client setup guides live in the core's documentation, and
 this documentation links to them instead of repeating them.
 
+## Versions
+
+This is the 1.x line, for CakePHP 4.
+
+| Plugin | CakePHP | PHP | Branch |
+| --- | --- | --- | --- |
+| `1.x` | CakePHP 4.5.12+ / 4.6.5+ | PHP 8.2 and 8.3 | [1.next-cake4](https://github.com/CakeDC/cakephp-oauth-server/tree/1.next-cake4) |
+| `2.x` | CakePHP 5.1.10+ | PHP 8.2+ | [2.next-cake5](https://github.com/CakeDC/cakephp-oauth-server/tree/2.next-cake5) |
+
+1.0.0 and 1.0.1 were for CakePHP 5; their next release is 2.0.0. Require `^1.1` on CakePHP 4. Both lines have the
+same features and settings, except the [one-time login links](docs/cakedc-users.md#one-time-login-links) of
+`cakedc/auth`, which has none on CakePHP 4.
+
 ## Requirements
 
-- PHP 8.2 or later
-- CakePHP 5.1.10 or later
-- `cakephp/authentication` 3.3.6 or later (your application needs a login that sets the `identity` request
+- PHP 8.2 or 8.3 (CakePHP 4 needs `laminas/laminas-diactoros` 2.x, which stops at PHP 8.3)
+- CakePHP 4.5.12 or later in 4.5, or 4.6.5 or later
+- `cakephp/authentication` 2.11.1 or later (your application needs a login that sets the `identity` request
   attribute)
-- `cakephp/migrations` 4 or 5
-- Optional: `cakedc/users` for a ready-made login (see [cakedc-users](docs/cakedc-users.md)), `cakedc/auth`
+- `cakephp/migrations` 3.9 or later
+- Optional: `cakedc/users` 11 for a ready-made login (see [cakedc-users](docs/cakedc-users.md)), `cakedc/auth`
   for RBAC rules, `cakephp/authorization`
 
 The floors are the oldest releases without known security advisories, which are also the oldest that current
-Composer installs: CakePHP before 5.1.10 and `cakephp/authentication` before 3.3.6 have published advisories,
-one of them an open redirect in the login return flow (`?redirect=`), the very flow the consent page sends people
-through.
+Composer installs: CakePHP 4.5 before 4.5.12, CakePHP 4.6 before 4.6.5 and `cakephp/authentication` before 2.11.1
+have published advisories, one of them an open redirect in the login return flow (`?redirect=`), the very flow the
+consent page sends people through.
 
 ## Five minute start
 
 1. Install the plugin. Composer installs the core with it.
 
    ```bash
-   composer require cakedc/cakephp-oauth-server
+   composer require cakedc/cakephp-oauth-server:^1.1
    ```
 
 2. Load it in `src/Application.php`.
@@ -52,7 +65,24 @@ through.
    bin/cake migrations migrate -p CakeDC/OAuthServer
    ```
 
-4. Declare the resource you protect, in `config/app_local.php` (one resource is enough to start). The issuer
+   They are called `oauth_clients`, `oauth_tokens` and so on. If your application has tables with those names, set
+   [`tablePrefix`](docs/configuration.md#tableprefix) first.
+
+4. Say who may use it: the plugin looks people up with the finder `active` of your users table, so that a
+   deactivated person loses access at once. `cakedc/users` has it. Otherwise add it
+   ([users](docs/users.md) explains it and the other settings).
+
+   ```php
+   // src/Model/Table/UsersTable.php
+   use Cake\ORM\Query;
+
+   public function findActive(Query $query, array $options): Query
+   {
+       return $query->where([$this->aliasField('active') => true]);
+   }
+   ```
+
+5. Declare the resource you protect, in `config/app_local.php` (one resource is enough to start). The issuer
    defaults to `App.fullBaseUrl` and the secret is derived from `Security.salt`.
 
    ```php
@@ -73,7 +103,7 @@ through.
    ];
    ```
 
-5. Let OAuth clients call the token endpoints, and API and MCP clients call your resources' routes, without a CSRF token (on those routes a request is skipped when it carries a bearer token of this server, or no credential at all; the CSRF cookie does not count, see [installation](docs/installation.md#csrf)). In `Application::middleware()`, after `RoutingMiddleware`, with the Token authenticator loaded before the session one:
+6. Let OAuth clients call the token endpoints, and API and MCP clients call your resources' routes, without a CSRF token (on those routes a request is skipped when it carries a bearer token of this server, or no credential at all; the CSRF cookie does not count, see [installation](docs/installation.md#csrf)). In `Application::middleware()`, after `RoutingMiddleware`, with the Token authenticator loaded before the session one:
 
    ```php
    use CakeDC\OAuthServer\OAuthServer;
@@ -85,7 +115,7 @@ through.
    $middlewareQueue->add($csrf);
    ```
 
-6. Check the setup.
+7. Check the setup.
 
    ```bash
    bin/cake oauth check
@@ -93,7 +123,7 @@ through.
 
    No line may say `FAIL`. A `WARN` is a hint (for example, that the secret is derived from `Security.salt`).
 
-7. Connect a client. The metadata document is at `https://example.com/.well-known/oauth-authorization-server`.
+8. Connect a client. The metadata document is at `https://example.com/.well-known/oauth-authorization-server`.
    To connect Claude, follow [clients](https://github.com/CakeDC/oauth-server/blob/1.x/docs/clients.md) in
    the core documentation. Protect your MCP endpoint or API as described in
    [protecting-apis](docs/protecting-apis.md) and [mcp](docs/mcp.md).

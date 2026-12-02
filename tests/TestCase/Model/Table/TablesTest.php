@@ -7,16 +7,29 @@ use Cake\Database\Connection;
 use Cake\Database\Driver\Mysql;
 use Cake\Database\Driver\Postgres;
 use Cake\Datasource\ConnectionManager;
-use Cake\I18n\DateTime;
+use Cake\I18n\FrozenTime;
 use Cake\TestSuite\TestCase;
 use CakeDC\OAuthServer\Model\Table\OauthClientsTable;
+use CakeDC\OAuthServer\Test\Support\TableNames;
+use Migrations\Migrations;
+use Throwable;
 
 class TablesTest extends TestCase
 {
+    private const EMPTY = 'oauth_empty';
+
     /**
+     * The four tables, without the prefix.
+     *
      * @var array<string>
      */
-    protected array $tables = ['oauth_clients', 'oauth_authorization_codes', 'oauth_tokens', 'oauth_consents'];
+    protected array $tables = ['clients', 'authorization_codes', 'tokens', 'consents'];
+
+    protected function tearDown(): void
+    {
+        $this->dropEmptyDatabase();
+        parent::tearDown();
+    }
 
     /**
      * @return \Cake\Database\Connection
@@ -33,40 +46,112 @@ class TablesTest extends TestCase
         $tables = $schema->listTables();
 
         foreach ($this->tables as $table) {
-            $this->assertContains($table, $tables);
+            $this->assertContains(TableNames::of($table), $tables);
         }
-        $this->assertContains('parent_id', $schema->describe('oauth_tokens')->columns());
-        $this->assertContains('family_started_at', $schema->describe('oauth_tokens')->columns());
+        $this->assertContains('parent_id', $schema->describe(TableNames::of('tokens'))->columns());
+        $this->assertContains('family_started_at', $schema->describe(TableNames::of('tokens'))->columns());
+    }
+
+    /**
+     * An application can have an `oauth_clients` table of its own. The migration names the setting to change, and
+     * creates nothing.
+     */
+    public function testTheMigrationNamesTheSettingWhenATableIsTaken(): void
+    {
+        foreach (['clients', 'consents'] as $suffix) {
+            $taken = TableNames::of($suffix);
+            $connection = $this->emptyDatabase();
+            $connection->execute("CREATE TABLE {$taken} (mine INTEGER)");
+            $message = '';
+            try {
+                (new Migrations())->migrate(['connection' => self::EMPTY, 'plugin' => 'CakeDC/OAuthServer']);
+            } catch (Throwable $e) {
+                $message = $e->getMessage();
+            }
+
+            $this->assertSame(
+                'The table "' . $taken . '" already exists and was not created by this migration. If it belongs to '
+                . 'your application, set "OAuthServer.tablePrefix" to another prefix and migrate again.',
+                $message,
+            );
+            $names = array_map(TableNames::of(...), $this->tables);
+            $created = array_intersect($names, $connection->getSchemaCollection()->listTables());
+            $this->assertSame([$taken], array_values($created));
+        }
+    }
+
+    public function testTheMigrationsUndoWhatTheyCreated(): void
+    {
+        $connection = $this->emptyDatabase();
+        $migrations = new Migrations();
+        $options = ['connection' => self::EMPTY, 'plugin' => 'CakeDC/OAuthServer'];
+        $names = array_map(TableNames::of(...), $this->tables);
+
+        $migrations->migrate($options);
+        $this->assertSame([], array_diff($names, $connection->getSchemaCollection()->listTables()));
+
+        $migrations->rollback($options + ['target' => '0']);
+        $this->assertSame([], array_intersect($names, $connection->getSchemaCollection()->listTables()));
+    }
+
+    /**
+     * A connection to a new SQLite database, whatever the suite runs on.
+     */
+    private function emptyDatabase(): Connection
+    {
+        $this->dropEmptyDatabase();
+        // A file, not ":memory:": cakephp/migrations 4 reconnects (see tests/bootstrap.php).
+        ConnectionManager::setConfig(self::EMPTY, ['url' => 'sqlite:///' . $this->emptyFile(), 'cacheMetadata' => false]);
+
+        /** @var \Cake\Database\Connection */
+        return ConnectionManager::get(self::EMPTY);
+    }
+
+    private function emptyFile(): string
+    {
+        return TMP . 'oauth-empty-' . getmypid() . '.sqlite';
+    }
+
+    private function dropEmptyDatabase(): void
+    {
+        if (in_array(self::EMPTY, ConnectionManager::configured(), true)) {
+            ConnectionManager::drop(self::EMPTY);
+        }
+        if (is_file($this->emptyFile())) {
+            unlink($this->emptyFile());
+        }
     }
 
     public function testTheCoreIndexSetExists(): void
     {
         $schema = $this->connection()->getSchemaCollection();
+        // Tables and indexes without the prefix: both take it.
         $expected = [
-            'oauth_clients' => ['oauth_clients_client_id_hash' => ['client_id_hash']],
-            'oauth_authorization_codes' => [
-                'oauth_authorization_codes_code_hash' => ['code_hash'],
-                'oauth_authorization_codes_oauth_client_id' => ['oauth_client_id'],
-                'oauth_authorization_codes_expires_at' => ['expires_at'],
+            'clients' => ['clients_client_id_hash' => ['client_id_hash']],
+            'authorization_codes' => [
+                'authorization_codes_code_hash' => ['code_hash'],
+                'authorization_codes_oauth_client_id' => ['oauth_client_id'],
+                'authorization_codes_expires_at' => ['expires_at'],
                 // Revoking a person or a connection deletes their pending codes by subject.
-                'oauth_authorization_codes_subject' => ['subject'],
+                'authorization_codes_subject' => ['subject'],
             ],
-            'oauth_tokens' => [
-                'oauth_tokens_token_hash' => ['token_hash'],
-                'oauth_tokens_family_id' => ['family_id'],
-                'oauth_tokens_subject_subject_type' => ['subject', 'subject_type'],
-                'oauth_tokens_oauth_client_id' => ['oauth_client_id'],
-                'oauth_tokens_expires_at' => ['expires_at'],
-                'oauth_tokens_revoked_at' => ['revoked_at'],
+            'tokens' => [
+                'tokens_token_hash' => ['token_hash'],
+                'tokens_family_id' => ['family_id'],
+                'tokens_subject_subject_type' => ['subject', 'subject_type'],
+                'tokens_oauth_client_id' => ['oauth_client_id'],
+                'tokens_expires_at' => ['expires_at'],
+                'tokens_revoked_at' => ['revoked_at'],
             ],
-            'oauth_consents' => [
-                'oauth_consents_unique' => ['subject', 'oauth_client_id', 'resource_hash'],
-                'oauth_consents_oauth_client_id' => ['oauth_client_id'],
+            'consents' => [
+                'consents_unique' => ['subject', 'oauth_client_id', 'resource_hash'],
+                'consents_oauth_client_id' => ['oauth_client_id'],
             ],
         ];
         foreach ($expected as $table => $indexes) {
-            $described = $schema->describe($table);
-            foreach ($indexes as $name => $columns) {
+            $described = $schema->describe(TableNames::of($table));
+            foreach ($indexes as $suffix => $columns) {
+                $name = TableNames::of($suffix);
                 $found = [];
                 foreach ($described->indexes() as $indexName) {
                     $found[$indexName] = $described->getIndex($indexName)['columns'];
@@ -86,13 +171,14 @@ class TablesTest extends TestCase
     public function testIdsAreFixedWidthStringsNeverNativeUuids(): void
     {
         $columns = [
-            'oauth_clients' => ['id'],
-            'oauth_authorization_codes' => ['id', 'oauth_client_id', 'family_id'],
-            'oauth_tokens' => ['id', 'family_id', 'parent_id', 'oauth_client_id'],
-            'oauth_consents' => ['id', 'oauth_client_id'],
+            'clients' => ['id'],
+            'authorization_codes' => ['id', 'oauth_client_id', 'family_id'],
+            'tokens' => ['id', 'family_id', 'parent_id', 'oauth_client_id'],
+            'consents' => ['id', 'oauth_client_id'],
         ];
         $driver = $this->connection()->getDriver();
-        foreach ($columns as $table => $names) {
+        foreach ($columns as $suffix => $names) {
+            $table = TableNames::of($suffix);
             $described = $this->connection()->getSchemaCollection()->describe($table);
             foreach ($names as $name) {
                 $column = $described->getColumn($name);
@@ -123,7 +209,7 @@ class TablesTest extends TestCase
         foreach ($this->tables as $table) {
             $row = $this->connection()->execute(
                 'SELECT TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?',
-                [$table],
+                [TableNames::of($table)],
             )->fetch('assoc');
             $this->assertSame('utf8mb4_bin', $row['TABLE_COLLATION'], $table);
         }
@@ -134,7 +220,7 @@ class TablesTest extends TestCase
         /** @var \CakeDC\OAuthServer\Model\Table\OauthClientsTable $clients */
         $clients = $this->getTableLocator()->get('CakeDC/OAuthServer.OauthClients');
         $this->assertInstanceOf(OauthClientsTable::class, $clients);
-        $now = new DateTime('2026-01-01 00:00:00');
+        $now = new FrozenTime('2026-01-01 00:00:00');
         $entity = $clients->newEmptyEntity();
         $clients->patchEntity($entity, [
             'id' => '6f1c2f0a-0000-4000-8000-000000000001',

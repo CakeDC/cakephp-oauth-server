@@ -70,7 +70,7 @@ and never relaxes what it enforces. This page lists what the plugin adds and wha
 ## Logging
 
 The plugin logs with the scope `oauth`. When no log engine receives that scope (the skeleton's `debug`
-and `error` engines have no scopes, so they do not), the plugin registers a `FileLog` named `oauth` that
+and `error` engines have `'scopes' => false`, so they do not), the plugin registers a `FileLog` named `oauth` that
 writes `logs/oauth.log`. `bin/cake oauth check` reports `Logging` and warns when security events would
 not be recorded. To send them elsewhere, configure your own engine for the scope:
 
@@ -84,6 +84,11 @@ not be recorded. To send them elsewhere, configure your own engine for the scope
     ],
 ],
 ```
+
+What an engine receives on CakePHP 4 depends on its `scopes`: `false` takes only messages without a scope, a list
+takes its own scopes, and `[]`, `null` or no `scopes` at all take every message, the `oauth` ones included. A logger
+that is not a Cake engine (Monolog, for example) takes every message too. With one that takes them already, the
+plugin adds no file of its own.
 
 Events (the audit trail) are described in [events](events.md).
 
@@ -112,7 +117,7 @@ Events (the audit trail) are described in [events](events.md).
       not in version control.
 - [ ] `rateLimit.cache` names a cache shared by all PHP processes. It is not `null`.
 - [ ] `trustProxy` is enabled only when the application is firewalled so that only your proxies reach it
-      (Cake does not check `REMOTE_ADDR` against the list), with the proxies listed
+      (not every CakePHP release checks `REMOTE_ADDR` against the list), with the proxies listed
       ([deployment](deployment.md#trusted-proxies-and-the-client-ip)).
 - [ ] `OAuthServer::csrfSkip()` is in your `CsrfProtectionMiddleware`, `OAuthServer.csrfCookieName` matches its
       `cookieName`, and the Token authenticator comes before the session, cookie and form authenticators.
@@ -129,5 +134,5 @@ Events (the audit trail) are described in [events](events.md).
 - [ ] Backups of the `oauth_*` tables are encrypted. (`OrmStorage` runs on the connection of the plugin's tables
       and the people table is read through your own table, usually the `default` connection, so the database
       user of the application needs both; only a separate connection for the OAuth tables could narrow it.)
-- [ ] `bin/cake oauth check` has no warning about query logging leaking tokens: with cakedc/users, the
-      one-time login authenticator is the plugin's ([cakedc-users](cakedc-users.md#one-time-login-links)).
+- [ ] No authenticator of your own looks up a `token` parameter on the plugin's routes
+      ([cakedc-users](cakedc-users.md#one-time-login-links)).

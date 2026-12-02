@@ -20,6 +20,7 @@ use CakeDC\OAuth\Server\Grant\Consent;
 use CakeDC\OAuth\Server\Maintenance\PruneResult;
 use CakeDC\OAuth\Server\Owner\SubjectType;
 use CakeDC\OAuth\Server\Storage\StorageInterface;
+use CakeDC\OAuth\Server\Support\Deadlock;
 use CakeDC\OAuth\Server\Token\Token;
 use CakeDC\OAuth\Server\Token\TokenGenerator;
 use CakeDC\OAuth\Server\Token\TokenType;
@@ -122,7 +123,7 @@ final class OrmStorage implements StorageInterface
      */
     public function findClients(?ClientType $type = null): array
     {
-        $query = $this->clients()->find()->orderBy(['created' => 'ASC', 'id' => 'ASC']);
+        $query = $this->clients()->find()->order(['created' => 'ASC', 'id' => 'ASC']);
         if ($type !== null) {
             $query->where(['type' => $type->value]);
         }
@@ -332,7 +333,7 @@ final class OrmStorage implements StorageInterface
         }
         $rows = $this->tokens()->find()
             ->where(['family_id' => $familyId])
-            ->orderBy(['created' => 'ASC', 'id' => 'ASC']);
+            ->order(['created' => 'ASC', 'id' => 'ASC']);
 
         return array_values(array_map($this->token(...), $rows->all()->toList()));
     }
@@ -349,7 +350,7 @@ final class OrmStorage implements StorageInterface
                 'revoked_at IS' => null,
                 'OR' => ['expires_at IS' => null, 'expires_at >' => $now],
             ])
-            ->orderBy(['created' => 'ASC', 'id' => 'ASC']);
+            ->order(['created' => 'ASC', 'id' => 'ASC']);
 
         return array_values(array_map($this->token(...), $rows->all()->toList()));
     }
@@ -383,7 +384,7 @@ final class OrmStorage implements StorageInterface
     {
         $rows = $this->consents()->find()
             ->where(['subject' => $subject])
-            ->orderBy(['created' => 'ASC', 'id' => 'ASC']);
+            ->order(['created' => 'ASC', 'id' => 'ASC']);
 
         return array_values(array_map($this->consent(...), $rows->all()->toList()));
     }
@@ -584,10 +585,12 @@ final class OrmStorage implements StorageInterface
      */
     private function revokeWhere(array $conditions, DateTimeImmutable $at): int
     {
-        return $this->tokens()->updateAll(
+        $tokens = $this->tokens();
+
+        return Deadlock::retry(fn(): int => $tokens->updateAll(
             ['revoked_at' => $at, 'modified' => $at],
             $conditions + ['revoked_at IS' => null],
-        );
+        ), $tokens->getConnection()->inTransaction());
     }
 
     /**
