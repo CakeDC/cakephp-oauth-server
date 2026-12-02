@@ -88,6 +88,7 @@ class BrokenConfigurationTest extends TestCase
             'the removed services setting' => ['servicesClock'],
             'an unknown consent key' => ['consent'],
             'a csrfCookieName that is not a cookie name' => ['csrfCookieName'],
+            'a tablePrefix with uppercase letters' => ['tablePrefix'],
         ];
     }
 
@@ -103,6 +104,7 @@ class BrokenConfigurationTest extends TestCase
             'servicesClock' => Configure::write('OAuthServer.services', ['clock' => 'any']),
             'consent' => Configure::write('OAuthServer.consent', ['typo' => true]),
             'csrfCookieName' => Configure::write('OAuthServer.csrfCookieName', ['csrfToken']),
+            'tablePrefix' => Configure::write('OAuthServer.tablePrefix', 'OAuth_'),
         };
         OAuthServer::reset();
     }
@@ -153,6 +155,47 @@ class BrokenConfigurationTest extends TestCase
 
         $this->assertExitError();
         $this->assertOutputContains('[FAIL]');
+    }
+
+    public function testAnInvalidTablePrefixIsNamedInTheLogAndByOauthCheck(): void
+    {
+        $this->breakConfiguration('tablePrefix');
+
+        $this->configRequest(['headers' => ['Content-Type' => 'application/x-www-form-urlencoded']]);
+        $this->post('/oauth/token', ['grant_type' => 'client_credentials']);
+        $this->assertResponseCode(503);
+        $this->assertStringContainsString('"OAuthServer.tablePrefix"', $this->logged());
+
+        $this->exec('oauth check');
+        $this->assertOutputContains('[FAIL] Configuration: "OAuthServer.tablePrefix"');
+        $this->assertOutputContains('[FAIL] Tables: "OAuthServer.tablePrefix"');
+    }
+
+    public function testAPrefixChangedAfterMigratingServesNothingInsteadOfHalfAServer(): void
+    {
+        $token = $this->oauthTokenFor(1, ['api'], 'http://localhost/api');
+        // A valid prefix, but nobody created its tables: the same as a database that was never migrated.
+        Configure::write('OAuthServer.tablePrefix', 'other_');
+        OAuthServer::reset();
+        $this->getTableLocator()->clear();
+        $this->session(['Auth' => ['id' => 1]]);
+
+        $this->get('/oauth/connections');
+        $this->assertResponseCode(500);
+        $this->get('/oauth/authorize?response_type=code&client_id=x');
+        $this->assertResponseCode(500);
+        $this->configRequest(['headers' => ['Content-Type' => 'application/x-www-form-urlencoded']]);
+        $this->post('/oauth/token', ['grant_type' => 'client_credentials', 'client_id' => 'a', 'client_secret' => 'b']);
+        $this->assertResponseCode(500);
+        $this->assertStringContainsString('other_clients', $this->logged());
+
+        // A token of the old tables is not passed on to the session either.
+        $this->configRequest(['headers' => ['Authorization' => 'Bearer ' . $token]]);
+        $this->get('/api/me');
+        $this->assertResponseCode(500);
+
+        $this->get('/login');
+        $this->assertResponseOk();
     }
 
     public function testACorsPreflightIsAnsweredSoTheBrowserSeesThe503(): void

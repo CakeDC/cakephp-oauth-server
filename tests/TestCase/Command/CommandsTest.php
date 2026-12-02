@@ -470,6 +470,19 @@ class CommandsTest extends TestCase
         $this->assertOutputContains('connection "oauth_check_empty"');
     }
 
+    public function testCheckNamesTheTablesWithTheConfiguredPrefix(): void
+    {
+        // Set after migrating: nothing renames the tables.
+        Configure::write('OAuthServer.tablePrefix', 'other_');
+
+        $this->exec('oauth check');
+
+        $this->assertExitError();
+        $this->assertOutputContains(
+            '[FAIL] Tables: missing other_clients, other_authorization_codes, other_tokens, other_consents',
+        );
+    }
+
     public function testCheckFailsWhenAUniqueIndexIsMissing(): void
     {
         $connection = ConnectionManager::get('default');
