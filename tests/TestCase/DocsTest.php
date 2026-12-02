@@ -180,6 +180,18 @@ class DocsTest extends TestCase
         }
     }
 
+    public function testTheInstallationStepsHaveTheFinderOfTheUsersTable(): void
+    {
+        // Without it `oauth check` fails and nobody can authorize a client.
+        foreach (['/README.md', '/docs/installation.md'] as $page) {
+            $this->assertStringContainsString(
+                'function findActive(',
+                (string)file_get_contents(dirname(__DIR__, 2) . $page),
+                $page,
+            );
+        }
+    }
+
     public function testNoEmDashes(): void
     {
         $this->assertStringNotContainsString("\u{2014}", self::docs());

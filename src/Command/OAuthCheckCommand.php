@@ -203,7 +203,11 @@ class OAuthCheckCommand extends Command
 
                 return $table->hasFinder($settings['finder'])
                     ? ['pass', sprintf('%s with finder "%s"', $settings['table'], $settings['finder'])]
-                    : ['fail', sprintf('%s has no finder "%s"', $settings['table'], $settings['finder'])];
+                    : ['fail', sprintf(
+                        '%s has no finder "%s": add it to the table, or set OAuthServer.userProvider.finder',
+                        $settings['table'],
+                        $settings['finder'],
+                    )];
             },
             'Users integration' => function () use ($config): array {
                 if (!Plugin::isLoaded('CakeDC/Users')) {

@@ -11,6 +11,12 @@ you stay on 1.0.1. Nothing else breaks. CakePHP 4 applications use 1.1.0 or late
   changing it later renames nothing, and `oauth check` then says which tables are missing.
 - The first migration stops before creating anything when one of its tables exists, and names the setting to change
   instead of showing the database's error. With the default prefix the migrations create what they created before.
+- Fix: behind the proxies of `setTrustedProxies()` the rate limits count by the last address of `X-Forwarded-For` that
+  is not one of them, which the plugin now works out itself; see `docs/deployment.md`.
+- Fix: on MySQL, several simultaneous exchanges of one authorization code could answer 500 and leave alive tokens that
+  the reuse had to revoke. A revocation that loses a deadlock is tried again.
+- Docs: the installation steps now say that the users table needs a finder called `active`. `oauth check` already
+  failed without it, and now says what to do.
 - Docs: the login URL of the authentication examples has its `prefix` and `plugin`. Without them the consent and
   connections pages answered 404 in an application that copied the example.
 - Docs: since CakePHP 5.2.16, 5.3.8 and 5.4.4, `setTrustedProxies()` compares `REMOTE_ADDR` with the list, so the

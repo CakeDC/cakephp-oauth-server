@@ -96,6 +96,24 @@ rotation, the values of its pair encrypted with the rotated token, so that concu
 get the same pair. It does nothing when the column exists already. A database created by 1.0.0-beta1 needs it:
 run the migrations again after upgrading (`oauth check` fails while the column is missing).
 
+## The users table
+
+The plugin finds people in your `Users` table with a finder called `active`, so that a deactivated person loses
+access at once: the consent page asks them to sign in again and their tokens stop working. `cakedc/users` has that
+finder. Without it add one, or `oauth check` fails with `Users has no finder "active"`:
+
+```php
+// src/Model/Table/UsersTable.php
+use Cake\ORM\Query\SelectQuery;
+
+public function findActive(SelectQuery $query): SelectQuery
+{
+    return $query->where([$this->aliasField('active') => true]);
+}
+```
+
+Another table, finder or name field is set in `OAuthServer.userProvider`: see [users](users.md).
+
 ## CSRF
 
 OAuth clients call `/oauth/token`, `/oauth/register`, `/oauth/revoke` and `/oauth/introspect` from
