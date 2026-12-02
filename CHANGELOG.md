@@ -11,6 +11,8 @@ you stay on 1.0.1. Nothing else breaks. CakePHP 4 applications use 1.1.0 or late
   changing it later renames nothing, and `oauth check` then says which tables are missing.
 - The first migration stops before creating anything when one of its tables exists, and names the setting to change
   instead of showing the database's error. With the default prefix the migrations create what they created before.
+- Docs: since CakePHP 5.2.16, 5.3.8 and 5.4.4, `setTrustedProxies()` compares `REMOTE_ADDR` with the list, so the
+  list needs the exact address of each proxy.
 - Requires `cakedc/oauth-server` ^1.1. If you run the core's `StorageContractTestCase` on a storage of your own, its
   `at()` is now `instant()`.
 
