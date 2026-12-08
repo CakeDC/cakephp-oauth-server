@@ -15,6 +15,8 @@ jobs:
         php-version: ['8.2', '8.3', '8.4', '8.5']
         db: ['sqlite']
         dependencies: ['highest']
+        # A key of its own, so the last entry below is one more job instead of a change to the 8.4 one.
+        table-prefix: ['']
         include:
           - php-version: '8.2'
             db: 'sqlite'
@@ -28,7 +30,14 @@ jobs:
           - php-version: '8.4'
             db: 'pgsql'
             dependencies: 'highest'
-    name: PHP ${{ matrix.php-version }} (${{ matrix.db }}, ${{ matrix.dependencies }})
+          # The whole suite with other table names.
+          - php-version: '8.4'
+            db: 'sqlite'
+            dependencies: 'highest'
+            table-prefix: 'acme_'
+    name: PHP ${{ matrix.php-version }} (${{ matrix.db }}, ${{ matrix.dependencies }}${{ matrix.table-prefix && ', tables acme_*' }})
+    env:
+      OAUTH_TEST_TABLE_PREFIX: ${{ matrix.table-prefix }}
     services:
       mysql:
         image: mysql:8.4

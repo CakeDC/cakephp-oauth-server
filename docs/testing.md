@@ -28,7 +28,8 @@ class PostsControllerTest extends TestCase
 
     public function testEditorCanReadPosts(): void
     {
-        $this->actAsOAuth(1, ['content:read'], 'https://example.com/mcp');
+        // The token works on the routes of its resource: /api for https://example.com/api.
+        $this->actAsOAuth(1, ['content:read'], 'https://example.com/api');
         $this->get('/api/posts');
 
         $this->assertResponseOk();
@@ -69,6 +70,10 @@ use Migrations\TestSuite\Migrator;
 `[]` stands for the application's migrations. If the application uses `cakedc/users`, its migrations go in
 the same list: `['plugin' => 'CakeDC/Users']`. Without the plugin tables, the first token the trait issues
 fails on a missing table.
+
+With [`OAuthServer.tablePrefix`](configuration.md#tableprefix) the tables of the test database have that prefix too,
+so the setting has to be loaded before the migrator runs. It is when it lives in your application's configuration.
+A test should not change it: the tables would not follow.
 
 ## The methods
 

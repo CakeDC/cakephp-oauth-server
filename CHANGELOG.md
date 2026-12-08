@@ -1,5 +1,32 @@
 # Changelog
 
+## 2.0.0 (2026-12-08)
+
+The 2.x line is 1.0.1 with a new number, so that 1.x is CakePHP 4 and 2.x is CakePHP 5, as in `cakedc/cakephp-mcp`.
+On CakePHP 5, change the constraint of `cakedc/cakephp-oauth-server` in your `composer.json` to `^2.0`: with `^1.0`
+you stay on 1.0.1. Nothing else breaks. CakePHP 4 applications use 1.1.0 or later.
+
+- New setting `OAuthServer.tablePrefix`, default `oauth_`: what the names of the plugin's tables, indexes and foreign
+  keys start with, for an application that already has an `oauth_clients` table. Set it before the first migration;
+  changing it later renames nothing, and `oauth check` then says which tables are missing.
+- The first migration stops before creating anything when one of its tables exists, and names the setting to change
+  instead of showing the database's error. With the default prefix the migrations create what they created before.
+- Fix: behind the proxies of `setTrustedProxies()` the rate limits count by the last address of `X-Forwarded-For` that
+  is not one of them, which the plugin now works out itself; see `docs/deployment.md`.
+- Fix: on MySQL and MariaDB, several simultaneous exchanges of one authorization code could answer 500 and leave
+  alive tokens that the reuse had to revoke. The new migration `20261208120000_WidenOAuthTokensFamilyIndex` puts
+  `revoked_at` in the token family index, as the core 1.1.0 does: run the migrations after upgrading. `oauth check`
+  warns while the index is missing. A revocation, and the deletion of pending codes before it, is also tried again
+  when it loses a deadlock.
+- Docs: the installation steps now say that the users table needs a finder called `active`. `oauth check` already
+  failed without it, and now says what to do.
+- Docs: the login URL of the authentication examples has its `prefix` and `plugin`. Without them the consent and
+  connections pages answered 404 in an application that copied the example.
+- Docs: since CakePHP 5.2.16, 5.3.8 and 5.4.4, `setTrustedProxies()` compares `REMOTE_ADDR` with the list, so the
+  list needs the exact address of each proxy.
+- Requires `cakedc/oauth-server` ^1.1. If you run the core's `StorageContractTestCase` on a storage of your own, its
+  `at()` is now `instant()`.
+
 ## 1.0.1 (2026-11-07)
 
 - Docs: `OAuthTestTrait` needs the plugin's tables in the test database. `docs/testing.md` shows how to run

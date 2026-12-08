@@ -24,6 +24,7 @@ use CakeDC\OAuth\Server\Token\TokenGenerator;
 use CakeDC\OAuthServer\Command\OAuthCheckCommand;
 use CakeDC\OAuthServer\OAuthServer;
 use CakeDC\OAuthServer\Test\Support\Fixtures;
+use CakeDC\OAuthServer\Test\Support\TableNames;
 
 class CommandsTest extends TestCase
 {
@@ -466,45 +467,81 @@ class CommandsTest extends TestCase
         }
 
         $this->assertExitError();
-        $this->assertOutputContains('[FAIL] Tables: missing oauth_clients');
+        $this->assertOutputContains('[FAIL] Tables: missing ' . TableNames::of('clients'));
         $this->assertOutputContains('connection "oauth_check_empty"');
+    }
+
+    public function testCheckNamesTheTablesWithTheConfiguredPrefix(): void
+    {
+        // Set after migrating: nothing renames the tables.
+        Configure::write('OAuthServer.tablePrefix', 'other_');
+
+        $this->exec('oauth check');
+
+        $this->assertExitError();
+        $this->assertOutputContains(
+            '[FAIL] Tables: missing other_clients, other_authorization_codes, other_tokens, other_consents',
+        );
     }
 
     public function testCheckFailsWhenAUniqueIndexIsMissing(): void
     {
         $connection = ConnectionManager::get('default');
         $driver = $connection->getDriver();
+        $tokens = TableNames::of('tokens');
         $connection->execute($driver instanceof Mysql
-            ? 'DROP INDEX oauth_tokens_token_hash ON oauth_tokens'
-            : 'DROP INDEX oauth_tokens_token_hash');
+            ? "DROP INDEX {$tokens}_token_hash ON {$tokens}"
+            : "DROP INDEX {$tokens}_token_hash");
         try {
             $this->exec('oauth check');
         } finally {
-            $connection->execute('CREATE UNIQUE INDEX oauth_tokens_token_hash ON oauth_tokens (token_hash)');
+            $connection->execute("CREATE UNIQUE INDEX {$tokens}_token_hash ON {$tokens} (token_hash)");
         }
 
         $this->assertExitError();
         $this->assertOutputContains('[FAIL] Tables');
-        $this->assertOutputContains('oauth_tokens (token_hash)');
+        $this->assertOutputContains($tokens . ' (token_hash)');
+    }
+
+    public function testCheckWarnsWhenTheTokenFamilyIndexLacksRevokedAt(): void
+    {
+        $connection = ConnectionManager::get('default');
+        $driver = $connection->getDriver();
+        $tokens = TableNames::of('tokens');
+        $connection->execute($driver instanceof Mysql
+            ? "DROP INDEX {$tokens}_family_id_revoked_at ON {$tokens}"
+            : "DROP INDEX {$tokens}_family_id_revoked_at");
+        $connection->execute("CREATE INDEX {$tokens}_family_id ON {$tokens} (family_id)");
+        try {
+            $this->exec('oauth check');
+        } finally {
+            $connection->execute($driver instanceof Mysql
+                ? "DROP INDEX {$tokens}_family_id ON {$tokens}"
+                : "DROP INDEX {$tokens}_family_id");
+            $connection->execute("CREATE INDEX {$tokens}_family_id_revoked_at ON {$tokens} (family_id, revoked_at)");
+        }
+
+        $this->assertOutputContains('[WARN] Tables');
+        $this->assertOutputContains($tokens . ' (family_id, revoked_at)');
+        $this->assertOutputContains('20261208120000_WidenOAuthTokensFamilyIndex.php');
     }
 
     public function testCheckWarnsWhenTheSubjectIndexOfTheCodesIsMissing(): void
     {
         $connection = ConnectionManager::get('default');
         $driver = $connection->getDriver();
+        $codes = TableNames::of('authorization_codes');
         $connection->execute($driver instanceof Mysql
-            ? 'DROP INDEX oauth_authorization_codes_subject ON oauth_authorization_codes'
-            : 'DROP INDEX oauth_authorization_codes_subject');
+            ? "DROP INDEX {$codes}_subject ON {$codes}"
+            : "DROP INDEX {$codes}_subject");
         try {
             $this->exec('oauth check');
         } finally {
-            $connection->execute(
-                'CREATE INDEX oauth_authorization_codes_subject ON oauth_authorization_codes (subject)',
-            );
+            $connection->execute("CREATE INDEX {$codes}_subject ON {$codes} (subject)");
         }
 
         $this->assertOutputContains('[WARN] Tables');
-        $this->assertOutputContains('oauth_authorization_codes (subject)');
+        $this->assertOutputContains($codes . ' (subject)');
         $this->assertOutputContains(
             'run bin/cake migrations migrate -p CakeDC/OAuthServer, or copy '
             . 'config/Migrations/20261017120000_AddOAuthCodesSubjectIndex.php into the application\'s '
@@ -698,12 +735,13 @@ class CommandsTest extends TestCase
     public function testCheckFailsWhenTheFamilyColumnIsMissing(): void
     {
         $connection = ConnectionManager::get('default');
-        $connection->execute('ALTER TABLE oauth_tokens DROP COLUMN family_started_at');
+        $tokens = TableNames::of('tokens');
+        $connection->execute("ALTER TABLE {$tokens} DROP COLUMN family_started_at");
         try {
             $this->exec('oauth check');
         } finally {
             $type = $connection->getDriver() instanceof Postgres ? 'TIMESTAMP(0)' : 'DATETIME';
-            $connection->execute('ALTER TABLE oauth_tokens ADD COLUMN family_started_at ' . $type . ' NULL');
+            $connection->execute("ALTER TABLE {$tokens} ADD COLUMN family_started_at {$type} NULL");
         }
 
         $this->assertExitError();
@@ -718,16 +756,17 @@ class CommandsTest extends TestCase
     public function testCheckFailsWhenTheRotationSealColumnIsMissing(): void
     {
         $connection = ConnectionManager::get('default');
-        $connection->execute('ALTER TABLE oauth_tokens DROP COLUMN rotation_seal');
+        $tokens = TableNames::of('tokens');
+        $connection->execute("ALTER TABLE {$tokens} DROP COLUMN rotation_seal");
         try {
             $this->exec('oauth check');
         } finally {
-            $connection->execute('ALTER TABLE oauth_tokens ADD COLUMN rotation_seal TEXT NULL');
+            $connection->execute("ALTER TABLE {$tokens} ADD COLUMN rotation_seal TEXT NULL");
         }
 
         $this->assertExitError();
         $this->assertOutputContains('[FAIL] Tables');
-        $this->assertOutputContains('oauth_tokens.rotation_seal');
+        $this->assertOutputContains($tokens . '.rotation_seal');
     }
 
     public function testCheckReportsTheLoggingEngine(): void
@@ -740,17 +779,18 @@ class CommandsTest extends TestCase
     public function testCheckHintsAtCopyingTheMigrationWhenATableIsMissing(): void
     {
         $connection = ConnectionManager::get('default');
-        $connection->execute('ALTER TABLE oauth_consents RENAME TO oauth_consents_gone');
+        $consents = TableNames::of('consents');
+        $connection->execute("ALTER TABLE {$consents} RENAME TO {$consents}_gone");
         try {
             $this->exec('oauth check');
         } finally {
-            $connection->execute('ALTER TABLE oauth_consents_gone RENAME TO oauth_consents');
+            $connection->execute("ALTER TABLE {$consents}_gone RENAME TO {$consents}");
         }
 
         $this->assertExitError();
         // Both ways the installation documents: the plugin's migrations, or copies among the application's own.
         $this->assertOutputContains(
-            '[FAIL] Tables: missing oauth_consents; run bin/cake migrations migrate -p CakeDC/OAuthServer, or copy '
+            '[FAIL] Tables: missing ' . $consents . '; run bin/cake migrations migrate -p CakeDC/OAuthServer, or copy '
             . 'the plugin migrations into the application (config/Migrations) and run bin/cake migrations migrate',
         );
     }
