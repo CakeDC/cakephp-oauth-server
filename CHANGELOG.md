@@ -13,8 +13,11 @@ you stay on 1.0.1. Nothing else breaks. CakePHP 4 applications use 1.1.0 or late
   instead of showing the database's error. With the default prefix the migrations create what they created before.
 - Fix: behind the proxies of `setTrustedProxies()` the rate limits count by the last address of `X-Forwarded-For` that
   is not one of them, which the plugin now works out itself; see `docs/deployment.md`.
-- Fix: on MySQL, several simultaneous exchanges of one authorization code could answer 500 and leave alive tokens that
-  the reuse had to revoke. A revocation that loses a deadlock is tried again.
+- Fix: on MySQL and MariaDB, several simultaneous exchanges of one authorization code could answer 500 and leave
+  alive tokens that the reuse had to revoke. The new migration `20261208120000_WidenOAuthTokensFamilyIndex` puts
+  `revoked_at` in the token family index, as the core 1.1.0 does: run the migrations after upgrading. `oauth check`
+  warns while the index is missing. A revocation, and the deletion of pending codes before it, is also tried again
+  when it loses a deadlock.
 - Docs: the installation steps now say that the users table needs a finder called `active`. `oauth check` already
   failed without it, and now says what to do.
 - Docs: the login URL of the authentication examples has its `prefix` and `plugin`. Without them the consent and
