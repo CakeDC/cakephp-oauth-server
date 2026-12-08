@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.0 (2026-12-02)
+## 1.1.0 (2026-12-08)
 
 The CakePHP 4 release of 2.0.0. From now on 1.x is the plugin for CakePHP 4 and 2.x the one for CakePHP 5, as in
 `cakedc/cakephp-mcp`. 1.0.0 and 1.0.1 were for CakePHP 5: that line goes on as 2.x. Require `^1.1` on CakePHP 4; a
