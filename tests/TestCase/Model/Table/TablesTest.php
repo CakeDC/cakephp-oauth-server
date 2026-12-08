@@ -95,6 +95,37 @@ class TablesTest extends TestCase
     }
 
     /**
+     * A database migrated by 1.0.x gets the family index with `revoked_at`, and gives it back on rollback.
+     */
+    public function testTheFamilyIndexMigrationReplacesTheOldIndex(): void
+    {
+        $connection = $this->emptyDatabase();
+        $migrations = new Migrations();
+        $options = ['connection' => self::EMPTY, 'plugin' => 'CakeDC/OAuthServer'];
+        $tokens = TableNames::of('tokens');
+        $indexes = function () use ($connection, $tokens): array {
+            $table = $connection->getSchemaCollection()->describe($tokens);
+            $found = [];
+            foreach ($table->indexes() as $name) {
+                $found[$name] = $table->getIndex($name)['columns'] ?? null;
+            }
+
+            return $found;
+        };
+
+        $migrations->migrate($options + ['target' => 20261107120000]);
+        $this->assertSame(['family_id'], $indexes()[$tokens . '_family_id'] ?? null);
+
+        $migrations->migrate($options);
+        $this->assertArrayNotHasKey($tokens . '_family_id', $indexes());
+        $this->assertSame(['family_id', 'revoked_at'], $indexes()[$tokens . '_family_id_revoked_at'] ?? null);
+
+        $migrations->rollback($options + ['target' => 20261107120000]);
+        $this->assertArrayNotHasKey($tokens . '_family_id_revoked_at', $indexes());
+        $this->assertSame(['family_id'], $indexes()[$tokens . '_family_id'] ?? null);
+    }
+
+    /**
      * A connection to a new SQLite database, whatever the suite runs on.
      */
     private function emptyDatabase(): Connection
@@ -137,7 +168,8 @@ class TablesTest extends TestCase
             ],
             'tokens' => [
                 'tokens_token_hash' => ['token_hash'],
-                'tokens_family_id' => ['family_id'],
+                // Revoking a family; on MySQL simultaneous revocations deadlock without `revoked_at` in it.
+                'tokens_family_id_revoked_at' => ['family_id', 'revoked_at'],
                 'tokens_subject_subject_type' => ['subject', 'subject_type'],
                 'tokens_oauth_client_id' => ['oauth_client_id'],
                 'tokens_expires_at' => ['expires_at'],

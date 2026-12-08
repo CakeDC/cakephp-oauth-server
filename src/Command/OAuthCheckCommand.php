@@ -99,6 +99,14 @@ class OAuthCheckCommand extends Command
                 'which revoking a person or a connection uses to delete their pending codes',
             ],
         ],
+        'tokens' => [
+            [
+                ['family_id', 'revoked_at'],
+                '20261208120000_WidenOAuthTokensFamilyIndex',
+                'without which simultaneous exchanges of one authorization code can deadlock on MySQL and MariaDB '
+                    . 'and leave tokens alive that had to be revoked',
+            ],
+        ],
     ];
 
     /**

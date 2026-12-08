@@ -71,7 +71,7 @@ class DocsTest extends TestCase
             ],
             'installation.md' => [
                 'OAuthServer::csrfSkip', 'migrations migrate -p CakeDC/OAuthServer', 'CakeDC/OAuthServer.Token',
-                '20261017120000_AddOAuthCodesSubjectIndex.php', '20261107120000_AddOAuthTokensRotationSeal.php',
+                '20261017120000_AddOAuthCodesSubjectIndex.php', '20261107120000_AddOAuthTokensRotationSeal.php', '20261208120000_WidenOAuthTokensFamilyIndex.php',
                 self::INSTALL,
                 'csrfCookieName', 'loginUrl', 'tablePrefix',
             ],
