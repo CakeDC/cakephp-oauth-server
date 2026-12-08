@@ -14,10 +14,9 @@ explains the token model (scopes are computed when the token is used, personal t
 // src/Application.php
 public function getAuthenticationService(ServerRequestInterface $request): AuthenticationServiceInterface
 {
-    $service = new AuthenticationService([
-        'unauthenticatedRedirect' => Router::url(['controller' => 'Users', 'action' => 'login']),
-        'queryParam' => 'redirect',
-    ]);
+    // With `prefix` and `plugin`: without them Router::url() uses those of the current request.
+    $login = Router::url(['prefix' => false, 'plugin' => null, 'controller' => 'Users', 'action' => 'login']);
+    $service = new AuthenticationService(['unauthenticatedRedirect' => $login, 'queryParam' => 'redirect']);
 
     $service->loadAuthenticator('CakeDC/OAuthServer.Token', [
         'resource' => 'https://example.com/api',
@@ -26,7 +25,7 @@ public function getAuthenticationService(ServerRequestInterface $request): Authe
     $service->loadAuthenticator('Authentication.Session');
     $service->loadAuthenticator('Authentication.Form', [
         'fields' => ['username' => 'email', 'password' => 'password'],
-        'loginUrl' => Router::url(['controller' => 'Users', 'action' => 'login']),
+        'loginUrl' => $login,
     ]);
     $service->loadIdentifier('Authentication.Password', [
         'fields' => ['username' => 'email', 'password' => 'password'],

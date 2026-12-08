@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace CakeDC\OAuthServer\Test\TestCase\Storage;
 
 use Cake\Collection\CollectionInterface;
+use Cake\Datasource\ConnectionManager;
 use Cake\Event\EventInterface;
 use Cake\Log\Engine\ArrayLog;
 use Cake\ORM\Locator\LocatorAwareTrait;
@@ -14,9 +15,13 @@ use CakeDC\OAuth\Server\Storage\StorageInterface;
 use CakeDC\OAuth\Server\Support\Uuid;
 use CakeDC\OAuth\Server\Testing\StorageContractTestCase;
 use CakeDC\OAuth\Server\Token\TokenType;
+use CakeDC\OAuthServer\Model\Table\OauthAuthorizationCodesTable;
+use CakeDC\OAuthServer\Model\Table\OauthTokensTable;
 use CakeDC\OAuthServer\Storage\OrmStorage;
+use CakeDC\OAuthServer\Test\Support\TableNames;
 use DateTimeImmutable;
 use DateTimeZone;
+use PDOException;
 use Throwable;
 
 /**
@@ -49,10 +54,10 @@ class OrmStorageTest extends StorageContractTestCase
         $storage = $this->createStorage();
         $client = $this->makeClient();
         $storage->saveClient($client);
-        $driver = $this->fetchTable('CakeDC/OAuthServer.OauthTokens')->getConnection()->getDriver();
+        $connection = $this->fetchTable('CakeDC/OAuthServer.OauthTokens')->getConnection();
         $log = new ArrayLog();
-        $driver->setLogger($log);
-        $driver->enableQueryLogging();
+        $connection->setLogger($log);
+        $connection->enableQueryLogging();
         try {
             foreach (["\xFF\xFE", 'not-a-uuid', '', strtoupper($client->id) . 'x', $client->id . "\n", "' OR '1'='1"] as $id) {
                 $this->assertNull($storage->findClientById($id), bin2hex($id));
@@ -64,7 +69,7 @@ class OrmStorageTest extends StorageContractTestCase
             $this->assertNotNull($storage->findClientById($client->id));
             $this->assertNotSame([], $log->read());
         } finally {
-            $driver->disableQueryLogging();
+            $connection->disableQueryLogging();
         }
     }
 
@@ -79,7 +84,7 @@ class OrmStorageTest extends StorageContractTestCase
         $code = $this->makeCode($client);
         $storage->saveCode($code);
         $familyId = Uuid::v4();
-        $this->assertTrue($storage->consumeCode($code->id, $this->at(5), $familyId));
+        $this->assertTrue($storage->consumeCode($code->id, $this->instant(5), $familyId));
 
         try {
             $storage->saveCode($code);
@@ -89,8 +94,8 @@ class OrmStorageTest extends StorageContractTestCase
         }
 
         $stored = $storage->findCodeByHash($code->codeHash);
-        $this->assertEquals($this->at(5), $stored?->usedAt);
-        $this->assertFalse($storage->consumeCode($code->id, $this->at(9), $familyId));
+        $this->assertEquals($this->instant(5), $stored?->usedAt);
+        $this->assertFalse($storage->consumeCode($code->id, $this->instant(9), $familyId));
     }
 
     /**
@@ -103,7 +108,7 @@ class OrmStorageTest extends StorageContractTestCase
         $storage->saveClient($client);
         $token = $this->makeToken($client);
         $storage->saveToken($token);
-        $storage->revokeToken($token->id, $this->at(7));
+        $storage->revokeToken($token->id, $this->instant(7));
 
         try {
             $storage->saveToken($token);
@@ -112,7 +117,7 @@ class OrmStorageTest extends StorageContractTestCase
             // Expected.
         }
 
-        $this->assertEquals($this->at(7), $storage->findTokenById($token->id)?->revokedAt);
+        $this->assertEquals($this->instant(7), $storage->findTokenById($token->id)?->revokedAt);
     }
 
     /**
@@ -126,7 +131,7 @@ class OrmStorageTest extends StorageContractTestCase
         $table = $this->fetchTable('CakeDC/OAuthServer.OauthConsents');
         $table->getEventManager()->on('Model.beforeSave', function () use ($client, $table): void {
             $table->getEventManager()->off('Model.beforeSave');
-            $table->getConnection()->insert('oauth_consents', [
+            $table->getConnection()->insert(TableNames::of('consents'), [
                 'id' => Uuid::v4(),
                 'subject' => '42',
                 'oauth_client_id' => $client->id,
@@ -144,14 +149,14 @@ class OrmStorageTest extends StorageContractTestCase
             $client->id,
             'https://example.com/mcp',
             ['content:read'],
-            $this->at(100),
-            $this->at(100),
+            $this->instant(100),
+            $this->instant(100),
         ));
 
         $consents = $storage->findConsentsBySubject('42');
         $this->assertCount(1, $consents);
         $this->assertSame(['content:read'], $consents[0]->scopes);
-        $this->assertEquals($this->at(100), $consents[0]->modifiedAt);
+        $this->assertEquals($this->instant(100), $consents[0]->modifiedAt);
     }
 
     /**
@@ -187,9 +192,9 @@ class OrmStorageTest extends StorageContractTestCase
         $storage = $this->createStorage();
         $client = $this->makeClient(ClientType::Dynamic);
         $storage->saveClient($client);
-        $this->afterPruneSelectsItsCandidates(fn() => $storage->touchClient($client->id, $this->at(10 * 86400)));
+        $this->afterPruneSelectsItsCandidates(fn() => $storage->touchClient($client->id, $this->instant(10 * 86400)));
 
-        $result = $storage->prune($this->at(10 * 86400), 2 * 86400, 86400);
+        $result = $storage->prune($this->instant(10 * 86400), 2 * 86400, 86400);
 
         $this->assertSame(0, $result->clients);
         $kept = $storage->findClientById($client->id);
@@ -210,7 +215,7 @@ class OrmStorageTest extends StorageContractTestCase
         $token = $this->makeToken($client, TokenType::Refresh, expiresIn: 30 * 86400, createdAt: 10 * 86400);
         $this->afterPruneSelectsItsCandidates(fn() => $storage->saveToken($token));
 
-        $result = $storage->prune($this->at(10 * 86400), 2 * 86400, 86400);
+        $result = $storage->prune($this->instant(10 * 86400), 2 * 86400, 86400);
 
         $this->assertSame(0, $result->clients);
         $this->assertSame(0, $result->tokens);
@@ -233,10 +238,77 @@ class OrmStorageTest extends StorageContractTestCase
         $storage->touchToken($token->id, $at);
 
         $connection = $this->fetchTable('CakeDC/OAuthServer.OauthClients')->getConnection();
-        $raw = $connection->execute('SELECT last_used_at FROM oauth_clients WHERE id = ?', [$client->id])->fetch();
+        $lastUsedAt = fn(string $table, string $id): array => (array)$connection
+            ->execute('SELECT last_used_at FROM ' . TableNames::of($table) . ' WHERE id = ?', [$id])
+            ->fetch();
+        $raw = $lastUsedAt('clients', $client->id);
         $this->assertSame('2026-03-05 15:00:00', substr((string)$raw[0], 0, 19));
-        $raw = $connection->execute('SELECT last_used_at FROM oauth_tokens WHERE id = ?', [$token->id])->fetch();
+        $raw = $lastUsedAt('tokens', $token->id);
         $this->assertSame('2026-03-05 15:00:00', substr((string)$raw[0], 0, 19));
         $this->assertEquals($at, $storage->findTokenById($token->id)?->lastUsedAt);
+    }
+
+    public function testARevocationThatLosesADeadlockIsTriedAgain(): void
+    {
+        $storage = $this->createStorage();
+        $client = $this->makeClient();
+        $storage->saveClient($client);
+        $token = $this->makeToken($client);
+        $storage->saveToken($token);
+        $locator = $this->getTableLocator();
+        $locator->remove('CakeDC/OAuthServer.OauthTokens');
+        $tokens = new class (['connection' => ConnectionManager::get('test'), 'alias' => 'OauthTokens']) extends OauthTokensTable {
+            public int $deadlocks = 1;
+
+            public function updateAll(mixed $fields, mixed $conditions): int
+            {
+                if ($this->deadlocks-- > 0) {
+                    $error = new PDOException('Deadlock found when trying to get lock; try restarting transaction');
+                    $error->errorInfo = ['40001', 1213, 'Deadlock found when trying to get lock'];
+
+                    throw $error;
+                }
+
+                return parent::updateAll($fields, $conditions);
+            }
+        };
+        $locator->set('CakeDC/OAuthServer.OauthTokens', $tokens);
+
+        $this->assertSame(1, (new OrmStorage())->revokeTokenFamily($token->familyId, $this->instant(5)));
+        $this->assertSame(-1, $tokens->deadlocks);
+        $this->assertNotNull($storage->findTokenById($token->id)?->revokedAt);
+    }
+
+    public function testDeletingPendingCodesThatLosesADeadlockIsTriedAgain(): void
+    {
+        $storage = $this->createStorage();
+        $client = $this->makeClient();
+        $storage->saveClient($client);
+        $storage->saveCode($this->makeCode($client));
+        $storage->saveCode($this->makeCode($client, subject: '7'));
+        $locator = $this->getTableLocator();
+        $locator->remove('CakeDC/OAuthServer.OauthAuthorizationCodes');
+        $codes = new class (['connection' => ConnectionManager::get('test'), 'alias' => 'OauthAuthorizationCodes']) extends OauthAuthorizationCodesTable {
+            public int $deadlocks = 0;
+
+            public function deleteAll(mixed $conditions): int
+            {
+                if ($this->deadlocks-- > 0) {
+                    $error = new PDOException('Deadlock found when trying to get lock; try restarting transaction');
+                    $error->errorInfo = ['40001', 1213, 'Deadlock found when trying to get lock'];
+
+                    throw $error;
+                }
+
+                return parent::deleteAll($conditions);
+            }
+        };
+        $locator->set('CakeDC/OAuthServer.OauthAuthorizationCodes', $codes);
+
+        $codes->deadlocks = 1;
+        $this->assertSame(1, (new OrmStorage())->deleteCodesBySubject('42'));
+        $codes->deadlocks = 1;
+        $this->assertSame(1, (new OrmStorage())->deleteCodesByClient($client->id));
+        $this->assertSame(-1, $codes->deadlocks);
     }
 }

@@ -2,6 +2,12 @@
 <ruleset name="CakeDC OAuth Server plugin">
     <rule ref="CakePHP"/>
 
+    <!-- CakePHP 4 declares $_accessible, $_hidden and $_defaultConfig without a type, so a child class cannot have one. -->
+    <rule ref="SlevomatCodingStandard.TypeHints.PropertyTypeHint.MissingNativeTypeHint">
+        <exclude-pattern>src/Model/Entity/*</exclude-pattern>
+        <exclude-pattern>src/Authenticator/TokenAuthenticator.php</exclude-pattern>
+    </rule>
+
     <file>src/</file>
     <file>tests/</file>
     <file>templates/</file>

@@ -1,5 +1,56 @@
 # Changelog
 
+## 1.1.0 (2026-12-08)
+
+The CakePHP 4 release of 2.0.0. From now on 1.x is the plugin for CakePHP 4 and 2.x the one for CakePHP 5, as in
+`cakedc/cakephp-mcp`. 1.0.0 and 1.0.1 were for CakePHP 5: that line goes on as 2.x. Require `^1.1` on CakePHP 4; a
+CakePHP 5 application stays on 1.0.1 until it requires `^2.0`.
+
+- Everything in 2.0.0, with the same settings, commands, route names, events and migrations, `OAuthServer.tablePrefix`
+  included.
+- Requires PHP 8.2 or 8.3, CakePHP 4.5.12 or later in 4.5, or 4.6.5 or later, `cakephp/authentication` ^2.11.1,
+  `cakephp/migrations` ^3.9, `laminas/laminas-diactoros` ^2.25.2 and `cakedc/oauth-server` ^1.1. The floors are the oldest
+  releases without a published security advisory. PHP 8.4 has to wait for CakePHP 5: no `laminas/laminas-diactoros` 2.x
+  installs there.
+- Works with `cakedc/users` 11 as it does with 16 on CakePHP 5. `OAuthIdentity` has a `toArray()` with the person's own
+  data, which `cakedc/auth` 7 asks every identity for; nothing about the token is in it.
+- Not in it: `CakeDC/OAuthServer.UsersOneTimeToken`, the guard for the one-time login links of `cakedc/auth`, which has
+  none on CakePHP 4.
+- The routes can be connected any number of times in one process, as CakePHP 4 does with the routes of the plugins
+  between the requests of a test. A name your application already uses stays with it.
+- The log file of the `oauth` scope follows the CakePHP 4 scopes: the plugin adds it when every engine has
+  `'scopes' => false`, as in the application skeleton, and not when one takes every message (`[]`, `null`, no `scopes`,
+  or a logger that is not a Cake engine).
+
+The entries below are the history of the 2.x line (CakePHP 5), kept for reference.
+
+## 2.0.0 (2026-12-08)
+
+The 2.x line is 1.0.1 with a new number, so that 1.x is CakePHP 4 and 2.x is CakePHP 5, as in `cakedc/cakephp-mcp`.
+On CakePHP 5, change the constraint of `cakedc/cakephp-oauth-server` in your `composer.json` to `^2.0`: with `^1.0`
+you stay on 1.0.1. Nothing else breaks. CakePHP 4 applications use 1.1.0 or later.
+
+- New setting `OAuthServer.tablePrefix`, default `oauth_`: what the names of the plugin's tables, indexes and foreign
+  keys start with, for an application that already has an `oauth_clients` table. Set it before the first migration;
+  changing it later renames nothing, and `oauth check` then says which tables are missing.
+- The first migration stops before creating anything when one of its tables exists, and names the setting to change
+  instead of showing the database's error. With the default prefix the migrations create what they created before.
+- Fix: behind the proxies of `setTrustedProxies()` the rate limits count by the last address of `X-Forwarded-For` that
+  is not one of them, which the plugin now works out itself; see `docs/deployment.md`.
+- Fix: on MySQL and MariaDB, several simultaneous exchanges of one authorization code could answer 500 and leave
+  alive tokens that the reuse had to revoke. The new migration `20261208120000_WidenOAuthTokensFamilyIndex` puts
+  `revoked_at` in the token family index, as the core 1.1.0 does: run the migrations after upgrading. `oauth check`
+  warns while the index is missing. A revocation, and the deletion of pending codes before it, is also tried again
+  when it loses a deadlock.
+- Docs: the installation steps now say that the users table needs a finder called `active`. `oauth check` already
+  failed without it, and now says what to do.
+- Docs: the login URL of the authentication examples has its `prefix` and `plugin`. Without them the consent and
+  connections pages answered 404 in an application that copied the example.
+- Docs: since CakePHP 5.2.16, 5.3.8 and 5.4.4, `setTrustedProxies()` compares `REMOTE_ADDR` with the list, so the
+  list needs the exact address of each proxy.
+- Requires `cakedc/oauth-server` ^1.1. If you run the core's `StorageContractTestCase` on a storage of your own, its
+  `at()` is now `instant()`.
+
 ## 1.0.1 (2026-11-07)
 
 - Docs: `OAuthTestTrait` needs the plugin's tables in the test database. `docs/testing.md` shows how to run

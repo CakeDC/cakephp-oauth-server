@@ -40,7 +40,9 @@ Rules that follow from the code:
 
   ```php
   // src/Model/Table/UsersTable.php
-  public function findActive(SelectQuery $query): SelectQuery
+  use Cake\ORM\Query;
+
+  public function findActive(Query $query, array $options): Query
   {
       return $query->where([$this->aliasField('active') => true]);
   }

@@ -5,6 +5,7 @@ namespace CakeDC\OAuthServer\Model\Table;
 
 use Cake\Database\Schema\TableSchemaInterface;
 use Cake\ORM\Table;
+use CakeDC\OAuthServer\Config\PluginConfig;
 use CakeDC\OAuthServer\Database\Type\UtcDateTimeType;
 
 /**
@@ -19,7 +20,7 @@ class OauthConsentsTable extends Table
     public function initialize(array $config): void
     {
         parent::initialize($config);
-        $this->setTable('oauth_consents');
+        $this->setTable(PluginConfig::fromConfigure()->tablePrefix() . 'consents');
         $this->setPrimaryKey('id');
     }
 

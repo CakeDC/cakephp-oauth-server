@@ -21,7 +21,7 @@ class OAuthTestTraitTest extends TestCase
     use IntegrationTestTrait;
     use OAuthTestTrait;
 
-    protected array $fixtures = Fixtures::ALL;
+    protected $fixtures = Fixtures::ALL;
 
     protected function setUp(): void
     {

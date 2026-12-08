@@ -12,6 +12,7 @@ use Cake\Core\PluginApplicationInterface;
 use Cake\Log\Engine\BaseLog;
 use Cake\Log\Engine\FileLog;
 use Cake\Log\Log;
+use Cake\Routing\Exception\DuplicateNamedRouteException;
 use Cake\Routing\RouteBuilder;
 use CakeDC\OAuth\Server\AuthorizationServer;
 use CakeDC\OAuthServer\Command\OAuthCheckCommand;
@@ -23,6 +24,7 @@ use CakeDC\OAuthServer\Command\OAuthTokenRevokeCommand;
 use CakeDC\OAuthServer\Config\PluginConfig;
 use CakeDC\OAuthServer\I18n\PluginMessagesLoader;
 use CakeDC\OAuthServer\Integration\UsersIntegration;
+use Closure;
 use ReflectionClass;
 
 /**
@@ -46,8 +48,8 @@ class OAuthServerPlugin extends BasePlugin
 
     /**
      * Adds an `oauth` log file unless an engine already receives the `oauth` scope (listed or catch-all)
-     * or `oauth` is taken. The skeleton's debug and error engines have no scopes, so they do not receive
-     * scoped messages.
+     * or `oauth` is taken. The skeleton's debug and error engines have `'scopes' => false`, so they do not
+     * receive scoped messages.
      *
      * The scopes are read from each engine's configuration, without building it: CakePHP builds engines on
      * their first message, and one that depends on something the application configures later must not fail here.
@@ -76,9 +78,10 @@ class OAuthServerPlugin extends BasePlugin
     }
 
     /**
-     * The scopes an engine receives according to its configuration: the configured `scopes`, else the default of
-     * its class; the engine's own answer when the configuration holds a built engine. Null for no scoped messages
-     * or an engine whose scopes cannot be told without building it.
+     * The scopes an engine receives according to its configuration, as CakePHP 4 decides it: the configured
+     * `scopes`, else the default of its class; the engine's own answer when the configuration holds a built engine.
+     * `[]` is every message: what `null` and a logger that is not a Cake engine mean too. Null for no scoped
+     * messages (`false`) or an engine whose scopes cannot be told without building it.
      *
      * @param array<string, mixed> $config The engine's configuration, as Log::getConfig() returns it.
      * @return list<string>|null
@@ -86,25 +89,27 @@ class OAuthServerPlugin extends BasePlugin
     private static function configuredScopes(array $config): ?array
     {
         $class = $config['className'] ?? null;
+        if ($class instanceof Closure) {
+            return null;
+        }
         if (is_object($class)) {
-            $scopes = $class instanceof BaseLog ? $class->scopes() : null;
+            $scopes = $class instanceof BaseLog ? $class->scopes() : [];
 
             return is_array($scopes) ? array_values(array_map('strval', $scopes)) : null;
         }
+        $resolved = is_string($class) ? App::className($class, 'Log/Engine', 'Log') : null;
+        if ($resolved !== null && !is_a($resolved, BaseLog::class, true)) {
+            return [];
+        }
         if (!array_key_exists('scopes', $config)) {
-            $resolved = is_string($class) ? App::className($class, 'Log/Engine', 'Log') : null;
-            if ($resolved === null || !is_a($resolved, BaseLog::class, true)) {
+            if ($resolved === null) {
                 return null;
             }
             $defaults = (new ReflectionClass($resolved))->getDefaultProperties()['_defaultConfig'] ?? [];
             $config['scopes'] = is_array($defaults) ? $defaults['scopes'] ?? [] : [];
         }
-        $scopes = $config['scopes'];
-        if ($scopes === null || $scopes === false) {
-            return null;
-        }
 
-        return array_values(array_map('strval', (array)$scopes));
+        return $config['scopes'] === false ? null : array_values(array_map('strval', (array)$config['scopes']));
     }
 
     /**
@@ -127,20 +132,28 @@ class OAuthServerPlugin extends BasePlugin
      * and log the reason, and the rest of the application and `bin/cake` keep working. The paths do not depend on
      * the secret, so a missing or weak `Security.salt` changes nothing here.
      *
+     * It can run any number of times in one process. A name that is taken, by an earlier run or by the application,
+     * stays where it is, and the route is connected without one.
+     *
      * @param \Cake\Routing\RouteBuilder $routes The builder.
      * @return void
      */
     public function routes(RouteBuilder $routes): void
     {
         $routing = PluginConfig::fromConfigure()->lenientRouting();
-        $defaults = ['plugin' => 'CakeDC/OAuthServer', 'controller' => 'OAuth'];
-        $routes->connect($routing['metadata'], $defaults + ['action' => 'metadata'], ['_name' => 'oauth.metadata']);
+        $paths = ['metadata' => $routing['metadata']];
         foreach (['authorize', 'token', 'register', 'revoke', 'introspect', 'connections'] as $action) {
-            $routes->connect(
-                $routing['prefix'] . '/' . $action,
-                $defaults + ['action' => $action],
-                ['_name' => 'oauth.' . $action],
-            );
+            $paths[$action] = $routing['prefix'] . '/' . $action;
+        }
+        foreach ($paths as $action => $path) {
+            $defaults = ['plugin' => 'CakeDC/OAuthServer', 'controller' => 'OAuth', 'action' => $action];
+            try {
+                $routes->connect($path, $defaults, ['_name' => 'oauth.' . $action]);
+            } catch (DuplicateNamedRouteException) { // @phpstan-ignore catch.neverThrown (connect() does not declare it)
+                // CakePHP 4 connects the routes of the plugins for every request and command of a test on top of
+                // those already there, and refuses a name twice before it adds the route.
+                $routes->connect($path, $defaults);
+            }
         }
     }
 

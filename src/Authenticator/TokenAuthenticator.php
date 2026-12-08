@@ -46,7 +46,7 @@ class TokenAuthenticator extends AbstractAuthenticator implements StatelessInter
     /**
      * @var array<string, mixed>
      */
-    protected array $_defaultConfig = [
+    protected $_defaultConfig = [
         'resource' => null,
         'resourceMetadataUrl' => null,
         'skipTwoFactorVerify' => true,

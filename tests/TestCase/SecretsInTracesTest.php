@@ -12,7 +12,6 @@ use CakeDC\OAuthServer\Config\PluginConfig;
 use CakeDC\OAuthServer\OAuthServer;
 use CakeDC\OAuthServer\Test\Support\Fixtures;
 use CakeDC\OAuthServer\TestSuite\OAuthTestTrait;
-use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionMethod;
 use RuntimeException;
 use SensitiveParameter;
@@ -30,7 +29,7 @@ class SecretsInTracesTest extends TestCase
     private const SECRET = 'plugin-secret-0123456789-abcdefghij';
     private const INITIAL_ACCESS_TOKEN = 'initial-access-token-0123456789-abcdef';
 
-    protected array $fixtures = Fixtures::ALL;
+    protected $fixtures = Fixtures::ALL;
 
     /**
      * @var array{string|false, string|false}
@@ -86,8 +85,8 @@ class SecretsInTracesTest extends TestCase
      * @param string $method The method.
      * @param string $parameter The parameter.
      * @return void
+     * @dataProvider sensitiveParameters
      */
-    #[DataProvider('sensitiveParameters')]
     public function testParametersThatCarrySecretsAreSensitive(string $class, string $method, string $parameter): void
     {
         foreach ((new ReflectionMethod($class, $method))->getParameters() as $candidate) {

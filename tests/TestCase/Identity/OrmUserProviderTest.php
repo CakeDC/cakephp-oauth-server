@@ -16,12 +16,11 @@ use CakeDC\OAuthServer\Config\PluginConfig;
 use CakeDC\OAuthServer\Identity\OrmUserProvider;
 use DateTimeImmutable;
 use InvalidArgumentException;
-use PHPUnit\Framework\Attributes\DataProvider;
 use UnexpectedValueException;
 
 class OrmUserProviderTest extends TestCase
 {
-    protected array $fixtures = ['plugin.CakeDC/OAuthServer.Users'];
+    protected $fixtures = ['plugin.CakeDC/OAuthServer.Users'];
 
     private function provider(array $settings = []): OrmUserProvider
     {
@@ -123,7 +122,9 @@ class OrmUserProviderTest extends TestCase
         return [[1], ['true'], [null], [[]]];
     }
 
-    #[DataProvider('wrongCanAuthorize')]
+    /**
+     * @dataProvider wrongCanAuthorize
+     */
     public function testCanAuthorizeFailsClosedOnNonBool(mixed $value): void
     {
         $provider = $this->provider(['canAuthorize' => fn() => $value]);
@@ -140,7 +141,9 @@ class OrmUserProviderTest extends TestCase
         return [['content:read'], [true], [['a' => 'b']], [[1, 2]], [['a', null]]];
     }
 
-    #[DataProvider('wrongScopes')]
+    /**
+     * @dataProvider wrongScopes
+     */
     public function testScopesFailClosedOnWrongTypes(mixed $value): void
     {
         $provider = $this->provider(['scopes' => fn() => $value]);

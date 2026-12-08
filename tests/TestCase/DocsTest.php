@@ -3,15 +3,15 @@ declare(strict_types=1);
 
 namespace CakeDC\OAuthServer\Test\TestCase;
 
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 class DocsTest extends TestCase
 {
     /**
-     * A stable release from Packagist: the plugin alone, Composer brings the core.
+     * A stable release from Packagist: the plugin alone, Composer brings the core. With the constraint of this line,
+     * because the other one is for another CakePHP.
      */
-    private const INSTALL = 'composer require cakedc/cakephp-oauth-server';
+    private const INSTALL = 'composer require cakedc/cakephp-oauth-server:^1.1';
 
     /**
      * Every Markdown file of the documentation, README first.
@@ -49,7 +49,7 @@ class DocsTest extends TestCase
                     'userProvider', 'className', 'table', 'finder', 'displayField', 'canAuthorize', 'forClient',
                     'scopes', 'login', 'redirectParam', 'identityAttribute', 'consent', 'layout', 'connections',
                     'enabled', 'rateLimit', 'cache', 'users.resource', 'tokenPaths',
-                    'csrfCookieName',
+                    'csrfCookieName', 'tablePrefix',
                     // Core settings.
                     'issuer', 'secret', 'resources', 'defaultResource', 'routePrefix', 'tokenPrefix', 'lifetimes',
                     'refreshTokens', 'registration', 'cimd', 'clientCredentials', 'introspection',
@@ -70,9 +70,9 @@ class DocsTest extends TestCase
             ],
             'installation.md' => [
                 'OAuthServer::csrfSkip', 'migrations migrate -p CakeDC/OAuthServer', 'CakeDC/OAuthServer.Token',
-                '20261017120000_AddOAuthCodesSubjectIndex.php', '20261107120000_AddOAuthTokensRotationSeal.php',
+                '20261017120000_AddOAuthCodesSubjectIndex.php', '20261107120000_AddOAuthTokensRotationSeal.php', '20261208120000_WidenOAuthTokensFamilyIndex.php',
                 self::INSTALL,
-                'csrfCookieName', 'loginUrl',
+                'csrfCookieName', 'loginUrl', 'tablePrefix',
             ],
             'protecting-apis.md' => [
                 'OAuthServer::token', 'OAuthIdentity', 'CakeDC/OAuthServer.Token', 'resourceMetadataUrl',
@@ -90,7 +90,7 @@ class DocsTest extends TestCase
             ],
             'testing.md' => [
                 'OAuthTestTrait', 'oauthTokenFor', 'withOAuthToken', 'actAsOAuth', 'OAuthServer::reset',
-                'cookie(session_name()', 'oauthReplaceServices',
+                'cookie(session_name()', 'oauthReplaceServices', 'tablePrefix',
             ],
             'mcp.md' => ['mcpTokenValidator', 'cakedc/cakephp-mcp', 'mcp/sdk 0.9', 'resource_metadata', 'cookie jar'],
             'deployment.md' => [
@@ -116,7 +116,9 @@ class DocsTest extends TestCase
         return $cases;
     }
 
-    #[DataProvider('mustBeDocumented')]
+    /**
+     * @dataProvider mustBeDocumented
+     */
     public function testIsDocumented(string $page, string $item): void
     {
         $text = (string)file_get_contents(dirname(__DIR__, 2) . '/docs/' . $page);
@@ -136,7 +138,9 @@ class DocsTest extends TestCase
         return $pages;
     }
 
-    #[DataProvider('pages')]
+    /**
+     * @dataProvider pages
+     */
     public function testEveryPageIsLinkedFromTheReadmeAndTheIndex(string $page): void
     {
         $root = dirname(__DIR__, 2);
@@ -154,6 +158,63 @@ class DocsTest extends TestCase
         );
     }
 
+    /**
+     * Both lines say which version is for which CakePHP.
+     */
+    public function testTheReadmeSaysWhichVersionIsForWhichCakePhp(): void
+    {
+        $readme = (string)file_get_contents(dirname(__DIR__, 2) . '/README.md');
+
+        $this->assertMatchesRegularExpression(
+            '~^\| `1\.x` \| CakePHP 4\.5\.12\+ / 4\.6\.5\+ \| PHP 8\.2 and 8\.3 \|~m',
+            $readme,
+        );
+        $this->assertMatchesRegularExpression('~^\| `2\.x` \| CakePHP 5\.1\.10\+ \| PHP 8\.2\+ \|~m', $readme);
+    }
+
+    /**
+     * What composer.json requires, as README and installation.md tell it.
+     */
+    public function testTheRequirementsAreDocumented(): void
+    {
+        $root = dirname(__DIR__, 2);
+        $require = json_decode((string)file_get_contents($root . '/composer.json'), true)['require'];
+        $this->assertSame('~8.2.0 || ~8.3.0', $require['php']);
+        $this->assertSame('~4.5.12 || ^4.6.5', $require['cakephp/cakephp']);
+        $this->assertSame('^2.11.1', $require['cakephp/authentication']);
+        $this->assertSame('^3.9', $require['cakephp/migrations']);
+        foreach (['/README.md', '/docs/installation.md'] as $page) {
+            $text = (string)preg_replace('/\s+/', ' ', (string)file_get_contents($root . $page));
+            $this->assertStringContainsString('PHP 8.2 or 8.3', $text, $page);
+            $this->assertStringContainsString('CakePHP 4.5.12 or later in 4.5, or 4.6.5 or later', $text, $page);
+            $this->assertStringContainsString('`cakephp/authentication` 2.11.1 or later', $text, $page);
+            $this->assertStringContainsString('`cakephp/migrations` 3.9 or later', $text, $page);
+        }
+    }
+
+    /**
+     * The pages come from the 2.x line by merge: an example that only works on CakePHP 5 must not slip in.
+     *
+     * @dataProvider onlyOnCakePhp5
+     */
+    public function testNoExampleUsesWhatCakePhp4DoesNotHave(string $code): void
+    {
+        $this->assertStringNotContainsString($code, self::docs());
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function onlyOnCakePhp5(): array
+    {
+        $codes = [
+            'SelectQuery', 'orderBy(', 'protected array $', 'public array $', '#[After]', 'BaseMigration',
+            'Cake\\I18n\\DateTime', 'replaceRequest(', 'UsersPlugin', 'cakephp-mcp/blob/2.next-cake5',
+        ];
+
+        return array_combine($codes, array_map(fn(string $code): array => [$code], $codes));
+    }
+
     public function testEveryExpectedPageExists(): void
     {
         $expected = [
@@ -162,6 +223,18 @@ class DocsTest extends TestCase
         ];
         foreach ($expected as $page) {
             $this->assertFileExists(dirname(__DIR__, 2) . '/docs/' . $page . '.md');
+        }
+    }
+
+    public function testTheInstallationStepsHaveTheFinderOfTheUsersTable(): void
+    {
+        // Without it `oauth check` fails and nobody can authorize a client.
+        foreach (['/README.md', '/docs/installation.md'] as $page) {
+            $this->assertStringContainsString(
+                'function findActive(',
+                (string)file_get_contents(dirname(__DIR__, 2) . $page),
+                $page,
+            );
         }
     }
 
@@ -177,6 +250,22 @@ class DocsTest extends TestCase
         $this->assertStringNotContainsString("\u{2013}", $this->changelog());
     }
 
+    /**
+     * Router::url() takes the prefix and the plugin of the current request for an array without them: on the consent
+     * and connections pages an example login would be looked for in this plugin, and the page would answer 404.
+     */
+    public function testTheExampleLoginUrlsDoNotDependOnTheRequest(): void
+    {
+        preg_match_all('/Router::url\(\[[^\]]*\]\)/', self::docs(), $matches);
+        $logins = array_filter($matches[0], fn(string $url): bool => str_contains($url, "'action' => 'login'"));
+
+        $this->assertNotSame([], $logins);
+        foreach ($logins as $url) {
+            $this->assertStringContainsString("'prefix' => false", $url);
+            $this->assertStringContainsString("'plugin' => null", $url);
+        }
+    }
+
     public function testNoPageSaysThatClientsSendNoCookies(): void
     {
         // Clients with a cookie jar (httpx in the MCP Python SDK) send back the CSRF cookie, and csrfSkip() allows
@@ -186,6 +275,9 @@ class DocsTest extends TestCase
 
     public function testChangelogHasTheStableRelease(): void
     {
+        // This line first, then the history of the CakePHP 5 one.
+        $this->assertMatchesRegularExpression('/\A# Changelog\n\n## 1\.1\.0 \((unreleased|\d{4}-\d{2}-\d{2})\)$/m', $this->changelog());
+        $this->assertMatchesRegularExpression('/^## 2\.0\.0 \((unreleased|\d{4}-\d{2}-\d{2})\)$/m', $this->changelog());
         $this->assertMatchesRegularExpression('/^## 1\.0\.0 \((unreleased|\d{4}-\d{2}-\d{2})\)$/m', $this->changelog());
         $this->assertMatchesRegularExpression('/^## 1\.0\.0-beta1 \(\d{4}-\d{2}-\d{2}\)$/m', $this->changelog());
     }

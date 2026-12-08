@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace CakeDC\OAuthServer\Test\TestCase;
 
-use Cake\Console\TestSuite\ConsoleIntegrationTestTrait;
 use Cake\Core\Configure;
 use Cake\I18n\I18n;
 use Cake\Log\Engine\ArrayLog;
@@ -12,10 +11,10 @@ use Cake\TestSuite\IntegrationTestTrait;
 use Cake\TestSuite\TestCase;
 use Cake\Utility\Security;
 use CakeDC\OAuthServer\OAuthServer;
+use CakeDC\OAuthServer\Test\Support\ConsoleTestTrait;
 use CakeDC\OAuthServer\Test\Support\Fixtures;
 use CakeDC\OAuthServer\Test\Support\Routed;
 use CakeDC\OAuthServer\TestSuite\OAuthTestTrait;
-use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * A broken `OAuthServer` configuration never takes the application down: its pages and `bin/cake` keep working,
@@ -23,11 +22,11 @@ use PHPUnit\Framework\Attributes\DataProvider;
  */
 class BrokenConfigurationTest extends TestCase
 {
-    use ConsoleIntegrationTestTrait;
+    use ConsoleTestTrait;
     use IntegrationTestTrait;
     use OAuthTestTrait;
 
-    protected array $fixtures = Fixtures::ALL;
+    protected $fixtures = Fixtures::ALL;
 
     /**
      * The broken configurations under which the resources or the token paths themselves cannot be read.
@@ -88,6 +87,7 @@ class BrokenConfigurationTest extends TestCase
             'the removed services setting' => ['servicesClock'],
             'an unknown consent key' => ['consent'],
             'a csrfCookieName that is not a cookie name' => ['csrfCookieName'],
+            'a tablePrefix with uppercase letters' => ['tablePrefix'],
         ];
     }
 
@@ -103,11 +103,14 @@ class BrokenConfigurationTest extends TestCase
             'servicesClock' => Configure::write('OAuthServer.services', ['clock' => 'any']),
             'consent' => Configure::write('OAuthServer.consent', ['typo' => true]),
             'csrfCookieName' => Configure::write('OAuthServer.csrfCookieName', ['csrfToken']),
+            'tablePrefix' => Configure::write('OAuthServer.tablePrefix', 'OAuth_'),
         };
         OAuthServer::reset();
     }
 
-    #[DataProvider('brokenConfigurations')]
+    /**
+     * @dataProvider brokenConfigurations
+     */
     public function testTheApplicationKeepsWorking(string $how): void
     {
         $this->breakConfiguration($how);
@@ -123,7 +126,9 @@ class BrokenConfigurationTest extends TestCase
         $this->assertSame('', $this->logged(), 'Nothing about OAuth happened yet.');
     }
 
-    #[DataProvider('brokenConfigurations')]
+    /**
+     * @dataProvider brokenConfigurations
+     */
     public function testTheMachineEndpointsAnswer503AndLogWhy(string $how): void
     {
         $this->breakConfiguration($how);
@@ -144,7 +149,9 @@ class BrokenConfigurationTest extends TestCase
         $this->assertStringContainsString('error: The OAuth endpoint /oauth/token is unavailable', $this->logged());
     }
 
-    #[DataProvider('brokenConfigurations')]
+    /**
+     * @dataProvider brokenConfigurations
+     */
     public function testOauthCheckFailsOnEveryConfigurationTheServerRefuses(string $how): void
     {
         $this->breakConfiguration($how);
@@ -153,6 +160,47 @@ class BrokenConfigurationTest extends TestCase
 
         $this->assertExitError();
         $this->assertOutputContains('[FAIL]');
+    }
+
+    public function testAnInvalidTablePrefixIsNamedInTheLogAndByOauthCheck(): void
+    {
+        $this->breakConfiguration('tablePrefix');
+
+        $this->configRequest(['headers' => ['Content-Type' => 'application/x-www-form-urlencoded']]);
+        $this->post('/oauth/token', ['grant_type' => 'client_credentials']);
+        $this->assertResponseCode(503);
+        $this->assertStringContainsString('"OAuthServer.tablePrefix"', $this->logged());
+
+        $this->exec('oauth check');
+        $this->assertOutputContains('[FAIL] Configuration: "OAuthServer.tablePrefix"');
+        $this->assertOutputContains('[FAIL] Tables: "OAuthServer.tablePrefix"');
+    }
+
+    public function testAPrefixChangedAfterMigratingServesNothingInsteadOfHalfAServer(): void
+    {
+        $token = $this->oauthTokenFor(1, ['api'], 'http://localhost/api');
+        // A valid prefix, but nobody created its tables: the same as a database that was never migrated.
+        Configure::write('OAuthServer.tablePrefix', 'other_');
+        OAuthServer::reset();
+        $this->getTableLocator()->clear();
+        $this->session(['Auth' => ['id' => 1]]);
+
+        $this->get('/oauth/connections');
+        $this->assertResponseCode(500);
+        $this->get('/oauth/authorize?response_type=code&client_id=x');
+        $this->assertResponseCode(500);
+        $this->configRequest(['headers' => ['Content-Type' => 'application/x-www-form-urlencoded']]);
+        $this->post('/oauth/token', ['grant_type' => 'client_credentials', 'client_id' => 'a', 'client_secret' => 'b']);
+        $this->assertResponseCode(500);
+        $this->assertStringContainsString('other_clients', $this->logged());
+
+        // A token of the old tables is not passed on to the session either.
+        $this->configRequest(['headers' => ['Authorization' => 'Bearer ' . $token]]);
+        $this->get('/api/me');
+        $this->assertResponseCode(500);
+
+        $this->get('/login');
+        $this->assertResponseOk();
     }
 
     public function testACorsPreflightIsAnsweredSoTheBrowserSeesThe503(): void
@@ -176,7 +224,9 @@ class BrokenConfigurationTest extends TestCase
         $this->assertFalse($this->_response->hasHeader('Access-Control-Allow-Origin'));
     }
 
-    #[DataProvider('brokenConfigurations')]
+    /**
+     * @dataProvider brokenConfigurations
+     */
     public function testThePagesAnswer503(string $how): void
     {
         $this->breakConfiguration($how);
@@ -206,7 +256,9 @@ class BrokenConfigurationTest extends TestCase
         $this->assertResponseContains('El servicio de autorización no está disponible en este momento.');
     }
 
-    #[DataProvider('brokenConfigurations')]
+    /**
+     * @dataProvider brokenConfigurations
+     */
     public function testATokenOfThisServerIsRefusedWith401(string $how): void
     {
         $this->breakConfiguration($how);
@@ -234,7 +286,9 @@ class BrokenConfigurationTest extends TestCase
         $this->assertResponseOk();
     }
 
-    #[DataProvider('brokenConfigurations')]
+    /**
+     * @dataProvider brokenConfigurations
+     */
     public function testCsrfSkipStillSkipsTheClientEndpointsAndBearerRequestsWhileThePathsCanBeRead(string $how): void
     {
         $token = $this->oauthTokenFor(1, ['api'], 'http://localhost/api');
@@ -287,7 +341,9 @@ class BrokenConfigurationTest extends TestCase
         $this->assertSame('', $this->logged());
     }
 
-    #[DataProvider('brokenConfigurations')]
+    /**
+     * @dataProvider brokenConfigurations
+     */
     public function testABearerPostOnAResourceRouteGets401WhenTheTokenPathsCanBeRead(string $how): void
     {
         $this->breakConfiguration($how);

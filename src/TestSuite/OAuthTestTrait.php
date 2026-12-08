@@ -15,7 +15,6 @@ use CakeDC\OAuthServer\OAuthServer;
 use CakeDC\OAuthServer\Server\ServerFactory;
 use InvalidArgumentException;
 use LogicException;
-use PHPUnit\Framework\Attributes\After;
 use Psr\Clock\ClockInterface;
 use SensitiveParameter;
 
@@ -94,14 +93,15 @@ trait OAuthTestTrait
     }
 
     /**
-     * Sends $token as the bearer token of the next request, replacing a token set before.
+     * Sends $token as the bearer token of the next request, replacing a token set before. Other headers set with
+     * configRequest() stay. Call configRequest() first: on CakePHP 4 it replaces the headers, the token included.
      *
      * @param string $token The token.
      * @return void
      */
     protected function withOAuthToken(#[SensitiveParameter] string $token): void
     {
-        // configRequest() merges recursively, so a second call would send two Authorization values.
+        // A header set as `authorization` would be sent as well as the one below.
         $headers = is_array($this->_request['headers'] ?? null) ? $this->_request['headers'] : [];
         foreach (array_keys($headers) as $name) {
             if (strcasecmp((string)$name, 'Authorization') === 0) {
@@ -154,8 +154,8 @@ trait OAuthTestTrait
      * Brings the real services back after each test.
      *
      * @return void
+     * @after
      */
-    #[After]
     protected function oauthRestoreServices(): void
     {
         ServerFactory::replaceServices([]);

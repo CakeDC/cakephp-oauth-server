@@ -52,8 +52,10 @@ class PluginConfigTest extends TestCase
             'consent' => ['layout' => false],
             'rateLimit' => ['cache' => 'oauth', 'token' => [5, 60]],
             'login' => ['url' => ['controller' => 'Users', 'action' => 'login']],
+            'tablePrefix' => 'acme_',
         ]);
 
+        // The core refuses a key it does not know.
         $this->assertFalse($config->serverConfig()->connections);
         $this->assertSame([5, 60], $config->serverConfig()->rateLimits['token']);
         $this->assertSame('default', $config->connectionsLayout());
@@ -61,6 +63,64 @@ class PluginConfigTest extends TestCase
         $this->assertSame('oauth', $config->rateLimitCache());
         $this->assertSame(['controller' => 'Users', 'action' => 'login'], $config->login()['url']);
         $this->assertSame('redirect', $config->login()['redirectParam']);
+    }
+
+    public function testTheTablePrefixDefaultsToOauth(): void
+    {
+        $this->assertSame('oauth_', (new PluginConfig([]))->tablePrefix());
+        $this->assertSame('acme_', (new PluginConfig(['tablePrefix' => 'acme_']))->tablePrefix());
+        $this->assertSame(str_repeat('a', 20), (new PluginConfig(['tablePrefix' => str_repeat('a', 20)]))->tablePrefix());
+    }
+
+    public function testTheTablePrefixIsReadWhenTheRestOfTheConfigurationIsBroken(): void
+    {
+        $config = new PluginConfig(['tablePrefix' => 'acme_', 'issuer' => 'nope', 'resources' => 'nope']);
+
+        $this->assertSame('acme_', $config->tablePrefix());
+    }
+
+    /**
+     * @dataProvider invalidTablePrefixes
+     */
+    public function testAnInvalidTablePrefixIsRefused(mixed $prefix): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(
+            '"OAuthServer.tablePrefix" must start with a lowercase letter and have only lowercase letters, digits '
+            . 'and "_", 20 characters at most.',
+        );
+
+        (new PluginConfig(['tablePrefix' => $prefix]))->tablePrefix();
+    }
+
+    /**
+     * @return array<string, array{mixed}>
+     */
+    public static function invalidTablePrefixes(): array
+    {
+        return [
+            'empty' => [''],
+            'a digit first' => ['1oauth_'],
+            'an underscore first' => ['_oauth'],
+            'uppercase letters' => ['OAuth_'],
+            'a hyphen' => ['oauth-'],
+            'a trailing newline' => ["oauth_\n"],
+            'a dot' => ['oauth.'],
+            'a quote' => ['oauth`'],
+            'a letter outside ASCII' => ["oaut\u{127}_"],
+            '21 characters' => [str_repeat('a', 21)],
+            'null' => [null],
+            'a number' => [5],
+            'a list' => [['a']],
+        ];
+    }
+
+    public function testAnInvalidTablePrefixKeepsTheServerFromBeingBuilt(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('"OAuthServer.tablePrefix"');
+
+        (new PluginConfig(['tablePrefix' => 'OAuth_']))->validatePluginSettings();
     }
 
     public function testConnectionsAcceptsABooleanShorthand(): void

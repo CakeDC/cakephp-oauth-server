@@ -12,7 +12,9 @@ class CreateUsers extends CakeDCOAuthServerMigration
 {
     public function up(): void
     {
-        $this->table('users')
+        // The fixture gives the ids, which PostgreSQL refuses for the GENERATED ALWAYS column migrations 3 makes.
+        $this->table('users', ['id' => false, 'primary_key' => ['id']])
+            ->addColumn('id', 'integer', ['identity' => true, 'generated' => 'BY DEFAULT'])
             ->addColumn('name', 'string', ['limit' => 100])
             ->addColumn('email', 'string', ['limit' => 100])
             ->addColumn('role', 'string', ['limit' => 20])

@@ -24,7 +24,7 @@ class OAuthServerTest extends TestCase
 {
     use OAuthTestTrait;
 
-    protected array $fixtures = Fixtures::ALL;
+    protected $fixtures = Fixtures::ALL;
 
     /**
      * @var string

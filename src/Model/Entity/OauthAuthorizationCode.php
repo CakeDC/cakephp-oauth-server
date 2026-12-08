@@ -15,10 +15,10 @@ class OauthAuthorizationCode extends Entity
     /**
      * @var array<string, bool>
      */
-    protected array $_accessible = ['*' => false];
+    protected $_accessible = ['*' => false];
 
     /**
      * @var list<string>
      */
-    protected array $_hidden = ['code_hash'];
+    protected $_hidden = ['code_hash'];
 }

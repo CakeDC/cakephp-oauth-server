@@ -3,16 +3,19 @@
 ## Composer
 
 ```bash
-composer require cakedc/cakephp-oauth-server
+composer require cakedc/cakephp-oauth-server:^1.1
 ```
 
-This installs the plugin and the core library `cakedc/oauth-server` (`^1.0`), both from Packagist.
+This installs the plugin and the core library `cakedc/oauth-server` (`^1.1`), both from Packagist. The 1.x line is
+for CakePHP 4; a CakePHP 5 application takes 2.x (`^2.0`), see the table in the
+[README](../README.md#versions).
 
-The plugin needs PHP 8.2+, CakePHP 5.1.10 or later, `cakephp/authentication` 3.3.6 or later and
-`cakephp/migrations` 4 or 5.
+The plugin needs PHP 8.2 or 8.3, CakePHP 4.5.12 or later in 4.5, or 4.6.5 or later, `cakephp/authentication` 2.11.1 or
+later and `cakephp/migrations` 3.9 or later. PHP stops at 8.3 because CakePHP 4 needs `laminas/laminas-diactoros` 2.x,
+and no 2.x release installs on PHP 8.4.
 
-Those floors are the oldest releases without published security advisories. Earlier CakePHP 5 releases and
-`cakephp/authentication` before 3.3.6 have advisories, and Composer refuses to install them by default; one of
+Those floors are the oldest releases without published security advisories. Earlier CakePHP 4 releases and
+`cakephp/authentication` before 2.11.1 have advisories, and Composer refuses to install them by default; one of
 them is an open redirect through the `redirect` parameter of the login (PKSA-bz6x-t8z8-r26p), which is exactly
 how the consent page sends an anonymous person to sign in and back. So the plugin does not declare support for
 them.
@@ -38,8 +41,7 @@ Loading the plugin does these things:
   `resources/locales/<locale>/oauth_server.po` overrides work (see [pages](pages.md));
 - puts the core `AuthorizationServer` in the application's container, so controllers and commands can type-hint
   it (it is the same object as `OAuthServer::server()`);
-- if `CakeDC/Users` is loaded, applies the [cakedc/users integration](cakedc-users.md). Load `CakeDC/Users`
-  before this plugin (see [why](cakedc-users.md#plugin-order)).
+- if `CakeDC/Users` is loaded, applies the [cakedc/users integration](cakedc-users.md).
 
 A broken `OAuthServer` configuration (an invalid issuer, a resource declared with a string, a short
 `Security.salt`, an unknown key) never takes the application down. Its pages, the login included, and
@@ -58,13 +60,33 @@ with the same shape as the core's `schema/*.sql`: ids are `CHAR(36)`, `oauth_tok
 `family_started_at`, and on MySQL and MariaDB the tables use `utf8mb4_bin` so subjects compare case
 sensitively. See [deployment](deployment.md#database).
 
+### If your application has an `oauth_clients` table
+
+The names start with `oauth_` by default, and an application that signs people in with other services may have a
+table with one of them. The migration then stops before creating anything, with a message that names the table. Give
+the plugin another prefix and migrate again:
+
+```php
+// config/app_local.php
+'OAuthServer' => [
+    'tablePrefix' => 'oauth_server_',
+],
+```
+
+That creates `oauth_server_clients`, `oauth_server_authorization_codes`, `oauth_server_tokens` and
+`oauth_server_consents`. Set it before the first migration: it does not rename tables that exist. The rules are in
+[configuration](configuration.md#tableprefix).
+
+### Copying the migrations
+
 If all of your application's migrations live in `config/Migrations/`, copy the plugin's files
 (`config/Migrations/20261016120000_CreateOAuthServerTables.php`,
 `config/Migrations/20261017120000_AddOAuthCodesSubjectIndex.php` and
-`config/Migrations/20261107120000_AddOAuthTokensRotationSeal.php`) there unchanged and run
+`config/Migrations/20261107120000_AddOAuthTokensRotationSeal.php` and
+`config/Migrations/20261208120000_WidenOAuthTokensFamilyIndex.php`) there unchanged and run
 `bin/cake migrations migrate` as usual. Do not run both. Later schema changes ship as new migration
 files in the plugin; copy them the same way, and run `bin/cake oauth check`, which tells you when a table
-is out of date.
+is out of date. The copies read `OAuthServer.tablePrefix` like the originals.
 
 The second file adds an index on `oauth_authorization_codes (subject)`, which revoking a person or one of their
 connections uses to delete the codes they have not exchanged yet. It only adds the index, and does nothing when
@@ -74,6 +96,29 @@ The third file adds the column `oauth_tokens.rotation_seal` of the core 1.0.0: o
 rotation, the values of its pair encrypted with the rotated token, so that concurrent refreshes with one token all
 get the same pair. It does nothing when the column exists already. A database created by 1.0.0-beta1 needs it:
 run the migrations again after upgrading (`oauth check` fails while the column is missing).
+
+The fourth file replaces the index on `oauth_tokens (family_id)` with one on `(family_id, revoked_at)`, as the core
+1.1.0 has it. On MySQL and MariaDB, without it, simultaneous exchanges of one authorization code can deadlock and
+leave tokens alive that had to be revoked. Run the migrations again after upgrading; `oauth check` warns while the
+index is missing.
+
+## The users table
+
+The plugin finds people in your `Users` table with a finder called `active`, so that a deactivated person loses
+access at once: the consent page asks them to sign in again and their tokens stop working. `cakedc/users` has that
+finder. Without it add one, or `oauth check` fails with `Users has no finder "active"`:
+
+```php
+// src/Model/Table/UsersTable.php
+use Cake\ORM\Query;
+
+public function findActive(Query $query, array $options): Query
+{
+    return $query->where([$this->aliasField('active') => true]);
+}
+```
+
+Another table, finder or name field is set in `OAuthServer.userProvider`: see [users](users.md).
 
 ## CSRF
 
@@ -253,17 +298,16 @@ class Application extends BaseApplication implements AuthenticationServiceProvid
 {
     public function getAuthenticationService(ServerRequestInterface $request): AuthenticationServiceInterface
     {
-        $service = new AuthenticationService([
-            'unauthenticatedRedirect' => Router::url(['controller' => 'Users', 'action' => 'login']),
-            'queryParam' => 'redirect',
-        ]);
+        // With `prefix` and `plugin`: without them Router::url() uses those of the current request.
+        $login = Router::url(['prefix' => false, 'plugin' => null, 'controller' => 'Users', 'action' => 'login']);
+        $service = new AuthenticationService(['unauthenticatedRedirect' => $login, 'queryParam' => 'redirect']);
 
         // The token first: a session cookie must not hide a revoked or foreign bearer token.
         $service->loadAuthenticator('CakeDC/OAuthServer.Token', ['resource' => 'https://example.com/api']);
         $service->loadAuthenticator('Authentication.Session');
         $service->loadAuthenticator('Authentication.Form', [
             'fields' => ['username' => 'email', 'password' => 'password'],
-            'loginUrl' => Router::url(['controller' => 'Users', 'action' => 'login']),
+            'loginUrl' => $login,
         ]);
         $service->loadIdentifier('Authentication.Password', [
             'fields' => ['username' => 'email', 'password' => 'password'],
@@ -276,6 +320,9 @@ class Application extends BaseApplication implements AuthenticationServiceProvid
 
 Rules to know:
 
+- Write the `prefix` and the `plugin` of your login in that array. The service is built on every request, the
+  plugin's own pages included, and there an array with only the controller and the action looks for a login in this
+  plugin: the consent and connections pages answer 404. The same happens on your routes with a prefix.
 - When an anonymous person reaches `/oauth/authorize`, the plugin redirects to `OAuthServer.login.url`
   (default `/login`) with the return address in the `redirect` query parameter. Both are
   [configurable](configuration.md#login). Your login action must send people back to that address after

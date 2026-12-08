@@ -15,5 +15,5 @@ class OauthConsent extends Entity
     /**
      * @var array<string, bool>
      */
-    protected array $_accessible = ['*' => false];
+    protected $_accessible = ['*' => false];
 }
