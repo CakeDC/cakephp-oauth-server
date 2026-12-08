@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0 (2026-12-02)
+## 2.0.0 (2026-12-08)
 
 The 2.x line is 1.0.1 with a new number, so that 1.x is CakePHP 4 and 2.x is CakePHP 5, as in `cakedc/cakephp-mcp`.
 On CakePHP 5, change the constraint of `cakedc/cakephp-oauth-server` in your `composer.json` to `^2.0`: with `^1.0`
