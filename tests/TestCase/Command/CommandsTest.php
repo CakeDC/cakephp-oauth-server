@@ -522,6 +522,29 @@ class CommandsTest extends TestCase
         $this->assertOutputContains($tokens . ' (token_hash)');
     }
 
+    public function testCheckWarnsWhenTheTokenFamilyIndexLacksRevokedAt(): void
+    {
+        $connection = ConnectionManager::get('default');
+        $driver = $connection->getDriver();
+        $tokens = TableNames::of('tokens');
+        $connection->execute($driver instanceof Mysql
+            ? "DROP INDEX {$tokens}_family_id_revoked_at ON {$tokens}"
+            : "DROP INDEX {$tokens}_family_id_revoked_at");
+        $connection->execute("CREATE INDEX {$tokens}_family_id ON {$tokens} (family_id)");
+        try {
+            $this->exec('oauth check');
+        } finally {
+            $connection->execute($driver instanceof Mysql
+                ? "DROP INDEX {$tokens}_family_id ON {$tokens}"
+                : "DROP INDEX {$tokens}_family_id");
+            $connection->execute("CREATE INDEX {$tokens}_family_id_revoked_at ON {$tokens} (family_id, revoked_at)");
+        }
+
+        $this->assertOutputContains('[WARN] Tables');
+        $this->assertOutputContains($tokens . ' (family_id, revoked_at)');
+        $this->assertOutputContains('20261208120000_WidenOAuthTokensFamilyIndex.php');
+    }
+
     public function testCheckWarnsWhenTheSubjectIndexOfTheCodesIsMissing(): void
     {
         $connection = ConnectionManager::get('default');

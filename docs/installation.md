@@ -82,7 +82,8 @@ That creates `oauth_server_clients`, `oauth_server_authorization_codes`, `oauth_
 If all of your application's migrations live in `config/Migrations/`, copy the plugin's files
 (`config/Migrations/20261016120000_CreateOAuthServerTables.php`,
 `config/Migrations/20261017120000_AddOAuthCodesSubjectIndex.php` and
-`config/Migrations/20261107120000_AddOAuthTokensRotationSeal.php`) there unchanged and run
+`config/Migrations/20261107120000_AddOAuthTokensRotationSeal.php` and
+`config/Migrations/20261208120000_WidenOAuthTokensFamilyIndex.php`) there unchanged and run
 `bin/cake migrations migrate` as usual. Do not run both. Later schema changes ship as new migration
 files in the plugin; copy them the same way, and run `bin/cake oauth check`, which tells you when a table
 is out of date. The copies read `OAuthServer.tablePrefix` like the originals.
@@ -95,6 +96,11 @@ The third file adds the column `oauth_tokens.rotation_seal` of the core 1.0.0: o
 rotation, the values of its pair encrypted with the rotated token, so that concurrent refreshes with one token all
 get the same pair. It does nothing when the column exists already. A database created by 1.0.0-beta1 needs it:
 run the migrations again after upgrading (`oauth check` fails while the column is missing).
+
+The fourth file replaces the index on `oauth_tokens (family_id)` with one on `(family_id, revoked_at)`, as the core
+1.1.0 has it. On MySQL and MariaDB, without it, simultaneous exchanges of one authorization code can deadlock and
+leave tokens alive that had to be revoked. Run the migrations again after upgrading; `oauth check` warns while the
+index is missing.
 
 ## The users table
 

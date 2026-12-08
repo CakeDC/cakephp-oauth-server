@@ -15,6 +15,7 @@ use CakeDC\OAuth\Server\Storage\StorageInterface;
 use CakeDC\OAuth\Server\Support\Uuid;
 use CakeDC\OAuth\Server\Testing\StorageContractTestCase;
 use CakeDC\OAuth\Server\Token\TokenType;
+use CakeDC\OAuthServer\Model\Table\OauthAuthorizationCodesTable;
 use CakeDC\OAuthServer\Model\Table\OauthTokensTable;
 use CakeDC\OAuthServer\Storage\OrmStorage;
 use CakeDC\OAuthServer\Test\Support\TableNames;
@@ -276,5 +277,38 @@ class OrmStorageTest extends StorageContractTestCase
         $this->assertSame(1, (new OrmStorage())->revokeTokenFamily($token->familyId, $this->instant(5)));
         $this->assertSame(-1, $tokens->deadlocks);
         $this->assertNotNull($storage->findTokenById($token->id)?->revokedAt);
+    }
+
+    public function testDeletingPendingCodesThatLosesADeadlockIsTriedAgain(): void
+    {
+        $storage = $this->createStorage();
+        $client = $this->makeClient();
+        $storage->saveClient($client);
+        $storage->saveCode($this->makeCode($client));
+        $storage->saveCode($this->makeCode($client, subject: '7'));
+        $locator = $this->getTableLocator();
+        $locator->remove('CakeDC/OAuthServer.OauthAuthorizationCodes');
+        $codes = new class (['connection' => ConnectionManager::get('test'), 'alias' => 'OauthAuthorizationCodes']) extends OauthAuthorizationCodesTable {
+            public int $deadlocks = 0;
+
+            public function deleteAll(mixed $conditions): int
+            {
+                if ($this->deadlocks-- > 0) {
+                    $error = new PDOException('Deadlock found when trying to get lock; try restarting transaction');
+                    $error->errorInfo = ['40001', 1213, 'Deadlock found when trying to get lock'];
+
+                    throw $error;
+                }
+
+                return parent::deleteAll($conditions);
+            }
+        };
+        $locator->set('CakeDC/OAuthServer.OauthAuthorizationCodes', $codes);
+
+        $codes->deadlocks = 1;
+        $this->assertSame(1, (new OrmStorage())->deleteCodesBySubject('42'));
+        $codes->deadlocks = 1;
+        $this->assertSame(1, (new OrmStorage())->deleteCodesByClient($client->id));
+        $this->assertSame(-1, $codes->deadlocks);
     }
 }

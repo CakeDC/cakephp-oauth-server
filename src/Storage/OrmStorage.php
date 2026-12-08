@@ -208,7 +208,10 @@ final class OrmStorage implements StorageInterface
             $conditions['oauth_client_id'] = $clientInternalId;
         }
 
-        return $this->codes()->deleteAll($conditions);
+        $codes = $this->codes();
+
+        // Revoking a person runs it first: if it failed, none of their tokens would be revoked.
+        return Deadlock::retry(fn(): int => $codes->deleteAll($conditions), $codes->getConnection()->inTransaction());
     }
 
     /**
@@ -220,7 +223,12 @@ final class OrmStorage implements StorageInterface
             return 0;
         }
 
-        return $this->codes()->deleteAll(['oauth_client_id' => $clientInternalId, 'used_at IS' => null]);
+        $codes = $this->codes();
+
+        return Deadlock::retry(
+            fn(): int => $codes->deleteAll(['oauth_client_id' => $clientInternalId, 'used_at IS' => null]),
+            $codes->getConnection()->inTransaction(),
+        );
     }
 
     /**
