@@ -3,8 +3,10 @@
  * A client's credentials, shown once.
  *
  * @var \Cake\View\View $this
- * @var \CakeDC\OAuth\Server\Client\Client|null $client The client; null when its credentials were already shown.
+ * @var \CakeDC\OAuth\Server\Client\Client|null $client The client; null when its credentials were already shown, or
+ *   when it was revoked or removed since.
  * @var string|null $secret Its secret, shown this once; null for a public client.
+ * @var bool $clientGone Whether the credentials were for a client that has been revoked or removed since.
  * @var array{issuer: string, authorization: string, token: string, metadata: string} $endpoints What an integrator
  *   needs besides the credentials.
  */
@@ -17,9 +19,15 @@ $urls = [
     'token' => __d('oauth_server', 'Token endpoint'),
     'metadata' => __d('oauth_server', 'Server metadata'),
 ];
+$clientGone ??= false;
 ?>
 <h1><?= h(__d('oauth_server', 'Client credentials')) ?></h1>
-<?php if ($client === null) : ?>
+<?php if ($client === null && $clientGone) : ?>
+    <p>
+        <?= h(__d('oauth_server', 'This client was revoked or no longer exists, so its credentials are not shown.')) ?>
+    </p>
+    <p><a href="<?= h($listUrl) ?>"><?= h(__d('oauth_server', 'Back to the clients')) ?></a></p>
+<?php elseif ($client === null) : ?>
     <p><?= h(__d('oauth_server', 'These credentials were already shown, and a secret is shown only once.')) ?></p>
     <p><a href="<?= h($listUrl) ?>"><?= h(__d('oauth_server', 'Back to the clients')) ?></a></p>
 <?php else : ?>

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace CakeDC\OAuthServer\Test\TestCase\Controller;
 
+use ArrayObject;
 use Cake\Core\Configure;
 use Cake\Event\EventInterface;
 use Cake\Event\EventManager;
@@ -11,6 +12,7 @@ use Cake\Http\ServerRequest;
 use Cake\Http\StreamFactory;
 use Cake\Log\Engine\ArrayLog;
 use Cake\Log\Log;
+use Cake\ORM\Table;
 use Cake\Routing\Exception\MissingRouteException;
 use Cake\Routing\Router;
 use Cake\TestSuite\IntegrationTestTrait;
@@ -23,8 +25,12 @@ use CakeDC\OAuth\Server\Client\ClientAuthMethod;
 use CakeDC\OAuth\Server\Client\ClientType;
 use CakeDC\OAuth\Server\Client\GrantType;
 use CakeDC\OAuth\Server\Event\ClientRegistered;
+use CakeDC\OAuth\Server\Event\ClientRevoked;
+use CakeDC\OAuth\Server\Event\ClientSecretRegenerated;
 use CakeDC\OAuth\Server\Event\ClientUpdated;
+use CakeDC\OAuth\Server\Event\TokenRevoked;
 use CakeDC\OAuth\Server\Exception\InvalidClientException;
+use CakeDC\OAuth\Server\Exception\OAuthException;
 use CakeDC\OAuth\Server\Http\HttpResponder;
 use CakeDC\OAuthServer\Controller\OAuthClientsController;
 use CakeDC\OAuthServer\OAuthServer;
@@ -863,7 +869,7 @@ class OAuthClientsControllerTest extends TestCase
     {
         $credentials = Hash::get(self::sessionData(), self::CREDENTIALS_KEY);
         $this->assertIsArray($credentials, 'No credentials in the session.');
-        $this->assertSame(['id', 'secret'], array_keys($credentials));
+        $this->assertSame(['id', 'secret', 'admin'], array_keys($credentials));
 
         return $credentials;
     }
@@ -2190,5 +2196,568 @@ class OAuthClientsControllerTest extends TestCase
         $this->keepSession();
         $this->get($this->viewPath($client));
         $this->assertResponseNotContains('The changes were saved.');
+    }
+
+    /**
+     * Collects the Cake events named $name from now on.
+     *
+     * @param string $name The event name.
+     * @return \ArrayObject<int, \Cake\Event\EventInterface<object>>
+     */
+    private static function collectEvents(string $name): ArrayObject
+    {
+        $events = new ArrayObject();
+        EventManager::instance()->on($name, function (EventInterface $event) use ($events): void {
+            $events[] = $event;
+        });
+
+        return $events;
+    }
+
+    /**
+     * The entries the `oauth` scope received, one by one.
+     *
+     * @return list<string>
+     */
+    private function loggedEntries(): array
+    {
+        $engine = Log::engine('oauth_capture');
+        $this->assertInstanceOf(ArrayLog::class, $engine);
+
+        return array_values($engine->read());
+    }
+
+    /**
+     * Whether the client authentication of the token endpoint accepts $secret for $client, sent with HTTP Basic.
+     *
+     * @param \CakeDC\OAuth\Server\Client\Client $client The client.
+     * @param string $secret The secret to try.
+     * @return bool
+     */
+    private function secretWorks(Client $client, string $secret): bool
+    {
+        $request = new ServerRequest(['environment' => [
+            'HTTP_AUTHORIZATION' => 'Basic '
+                . base64_encode(rawurlencode($client->clientId) . ':' . rawurlencode($secret)),
+        ]]);
+        try {
+            OAuthServer::server()->clientAuthenticator()->authenticate($request, []);
+
+            return true;
+        } catch (OAuthException) {
+            return false;
+        }
+    }
+
+    /**
+     * How many tokens of $client are not revoked.
+     *
+     * @param \CakeDC\OAuth\Server\Client\Client $client The client.
+     * @return int
+     */
+    private function liveTokens(Client $client): int
+    {
+        return $this->fetchTable('CakeDC/OAuthServer.OauthTokens')->find()
+            ->where(['oauth_client_id' => $client->id, 'revoked_at IS' => null])
+            ->count();
+    }
+
+    /**
+     * Checks the last answer is a confirmation page: one form that posts to $path with the CSRF token and a button,
+     * no script, the admin headers.
+     *
+     * @param string $path Where the form posts.
+     * @param string $context What was requested, for the failure message.
+     * @return string The text of the page, its whitespace collapsed.
+     */
+    private function assertConfirmationPage(string $path, string $context): string
+    {
+        $this->assertResponseOk($context);
+        $this->assertAdminHeaders($context);
+        $html = $this->body();
+        $forms = self::elements($html, '//form[@method="post"]');
+        $this->assertCount(1, $forms, $context);
+        $this->assertSame($path, $forms[0]->getAttribute('action'), $context);
+        $this->assertCount(
+            1,
+            self::elements($html, '//form//input[@type="hidden" and @name="_csrfToken"]'),
+            $context,
+        );
+        $this->assertCount(1, self::elements($html, '//form//button[@type="submit"]'), $context);
+        $this->assertStringNotContainsString('<script', $html, $context);
+
+        return trim((string)preg_replace('/\s+/u', ' ', strip_tags($html)));
+    }
+
+    /**
+     * Runs $change on the clients table right before the second read of a client from now on: the page reads the
+     * client first, then the core reads it again, as if another administrator acted in between.
+     *
+     * @param callable(\Cake\ORM\Table): mixed $change The change.
+     * @return void
+     */
+    private static function betweenTheTwoReads(callable $change): void
+    {
+        $reads = 0;
+        EventManager::instance()->on(
+            'Model.beforeFind',
+            function (EventInterface $event) use (&$reads, $change): void {
+                $table = $event->getSubject();
+                if (
+                    $table instanceof Table
+                    && $table->getRegistryAlias() === 'CakeDC/OAuthServer.OauthClients'
+                    && ++$reads === 2
+                ) {
+                    $change($table);
+                }
+            },
+        );
+    }
+
+    public function testRegenerateAsksFirstThenShowsTheNewSecretOnce(): void
+    {
+        $events = self::collectEvents('OAuthServer.clientSecretRegenerated');
+        // Every log message, whatever its scope.
+        Log::setConfig('all_capture', ['className' => ArrayLog::class, 'scopes' => []]);
+        try {
+            $client = $this->storeClient('Reports');
+            $this->storeToken($client, '1');
+            $this->storeToken($client, '2');
+            $this->assertTrue($this->secretWorks($client, 'a-secret'), 'The stored secret works before.');
+            $this->enableAdminForAdministrators();
+            $this->signIn();
+            $path = $this->viewPath($client, '/secret');
+
+            // It asks first, says what happens, and changes nothing.
+            $this->get($path);
+            $text = $this->assertConfirmationPage($path, 'the confirmation');
+            $this->assertStringContainsString('Regenerate the secret of Reports', $text);
+            $this->assertStringContainsString('The current secret stops working at once', $text);
+            $this->assertStringContainsString('Tokens already issued stay valid', $text);
+            $this->assertEquals($client, (new OrmStorage())->findClientById($client->id));
+            $this->assertNull(Hash::get(self::sessionData(), self::CREDENTIALS_KEY));
+            $this->assertCount(0, $events);
+            $this->assertStringNotContainsString('regenerated', $this->logged());
+
+            $this->enableCsrfToken();
+            $this->post($path);
+
+            $this->assertResponseCode(303);
+            $this->assertRedirect(['_name' => 'oauth.admin.clients.credentials']);
+            $this->assertAdminHeaders('303 after regenerating');
+            $credentials = $this->storedCredentials();
+            $this->assertSame($client->id, $credentials['id']);
+            // Ada's subject is her id.
+            $this->assertSame('1', $credentials['admin']);
+            $secret = $credentials['secret'];
+            $this->assertIsString($secret);
+            $this->assertStringNotContainsString($secret, $this->body());
+            // The old secret stops working at once, the new one works, and the tokens already issued stay.
+            $this->assertFalse($this->secretWorks($client, 'a-secret'));
+            $this->assertTrue($this->secretWorks($client, $secret));
+            $this->assertSame(2, $this->liveTokens($client));
+            // Evented and logged, never with the secret.
+            $this->assertCount(1, $events);
+            $regenerated = $events[0]->getData('event');
+            $this->assertInstanceOf(ClientSecretRegenerated::class, $regenerated);
+            $this->assertSame($client->id, $regenerated->client->id);
+            $this->assertStringNotContainsString($secret, print_r($events[0]->getData(), true));
+            $this->assertCount(1, $this->loggedEntries(), 'One log entry.');
+            $this->assertStringContainsString(
+                'The administrator 1 regenerated the secret of the OAuth client ' . $client->clientId . '.',
+                $this->logged(),
+            );
+            // Only the credentials key holds it.
+            $session = self::sessionData();
+            unset($session['OAuthServer']['admin']['credentials']);
+            $this->assertStringNotContainsString($secret, serialize($session));
+
+            // Shown once.
+            $html = $this->openCredentials();
+            $this->assertStringContainsString($secret, $html);
+            $this->assertStringContainsString($client->clientId, $html);
+            $this->assertStringContainsString('Copy the secret now: it will not be shown again.', $html);
+            $html = $this->openCredentials();
+            $this->assertStringNotContainsString($secret, $html);
+            $this->assertStringContainsString('These credentials were already shown', $html);
+
+            $all = Log::engine('all_capture');
+            $this->assertInstanceOf(ArrayLog::class, $all);
+            $this->assertStringNotContainsString($secret, implode("\n", $all->read()));
+            $this->assertArrayNotHasKey('Flash', self::sessionData());
+            $this->assertStringNotContainsString($secret, serialize(self::sessionData()));
+        } finally {
+            Log::drop('all_capture');
+        }
+    }
+
+    public function testRegenerateIsRefusedForPublicNonManualAndRevokedClients(): void
+    {
+        $events = self::collectEvents('OAuthServer.clientSecretRegenerated');
+        $clients = [
+            'manual public' => $this->storeClient('Spa', confidential: false),
+            'dynamic' => $this->storeClient('Dyn', ClientType::Dynamic),
+            'metadata document' => $this->storeClient('Meta', ClientType::MetadataDocument, false, more: [
+                'clientId' => 'https://app.example/meta.json',
+            ]),
+            'revoked' => $this->storeClient('Gone', more: [
+                'revokedAt' => new DateTimeImmutable('2026-03-04 05:06:07 UTC'),
+            ]),
+        ];
+        $this->enableAdminForAdministrators();
+        $this->signIn();
+        $this->enableCsrfToken();
+
+        foreach ($clients as $label => $client) {
+            $this->get($this->viewPath($client, '/secret'));
+            $this->assertResponseCode(404, $label . ' GET');
+            $this->assertAdminHeaders($label . ' GET');
+            $this->post($this->viewPath($client, '/secret'));
+            $this->assertResponseCode(404, $label . ' POST');
+            $this->assertAdminHeaders($label . ' POST');
+            $this->assertNull(Hash::get(self::sessionData(), self::CREDENTIALS_KEY), $label);
+            $this->assertEquals($client, (new OrmStorage())->findClientById($client->id), $label);
+        }
+        // Nobody has that UUID.
+        $this->get('/oauth/admin/clients/' . self::CLIENT_ID . '/secret');
+        $this->assertResponseCode(404);
+        $this->post('/oauth/admin/clients/' . self::CLIENT_ID . '/secret');
+        $this->assertResponseCode(404);
+
+        $this->assertCount(0, $events);
+        $this->assertStringNotContainsString('regenerated', $this->logged());
+    }
+
+    /**
+     * @return array<string, array{\CakeDC\OAuth\Server\Client\ClientType, bool}>
+     */
+    public static function revocableClients(): array
+    {
+        return [
+            'manual confidential' => [ClientType::Registered, true],
+            'manual public' => [ClientType::Registered, false],
+            'dynamic' => [ClientType::Dynamic, false],
+        ];
+    }
+
+    #[DataProvider('revocableClients')]
+    public function testRevokeEndsEveryTokenAndMarksTheClient(ClientType $type, bool $confidential): void
+    {
+        $events = self::collectEvents('OAuthServer.clientRevoked');
+        $client = $this->storeClient('Reports', $type, $confidential);
+        // Two people, one with two tokens, and a token of the client itself.
+        $this->storeToken($client, '1');
+        $this->storeToken($client, '2');
+        $this->storeToken($client, '2', expires: null);
+        $this->storeToken($client, 'svc', 'client');
+        $other = $this->storeClient('Other');
+        $this->storeToken($other, '1');
+        $this->enableAdminForAdministrators();
+        $this->signIn();
+        $path = $this->viewPath($client, '/revoke');
+
+        // It asks first, says what happens and how many people it signs out, and changes nothing.
+        $this->get($path);
+        $text = $this->assertConfirmationPage($path, 'the confirmation');
+        $this->assertStringContainsString('Revoke Reports', $text);
+        $this->assertStringContainsString('Revoking is permanent', $text);
+        $this->assertStringContainsString('Every token of the client ends now', $text);
+        $this->assertSame(2, $this->viewVariable('connectedPeople'));
+        $this->assertSame(
+            '2',
+            trim(self::elements($this->body(), '//*[@id="oauth-connected-people"]')[0]->textContent),
+        );
+        $this->assertEquals($client, (new OrmStorage())->findClientById($client->id));
+        $this->assertSame(4, $this->liveTokens($client));
+        $this->assertCount(0, $events);
+
+        $this->enableCsrfToken();
+        $this->post($path);
+
+        $this->assertResponseCode(303);
+        $this->assertRedirect(['_name' => 'oauth.admin.clients.view', 'id' => $client->id]);
+        $this->assertAdminHeaders('303 after revoking');
+        $this->assertTrue((new OrmStorage())->findClientById($client->id)?->isRevoked());
+        $this->assertSame(0, $this->liveTokens($client));
+        $this->assertSame(1, $this->liveTokens($other));
+        $this->assertCount(1, $events);
+        $revoked = $events[0]->getData('event');
+        $this->assertInstanceOf(ClientRevoked::class, $revoked);
+        $this->assertSame($client->id, $revoked->client->id);
+        $this->assertSame(4, $revoked->tokens);
+        $this->assertCount(1, $this->loggedEntries(), 'One log entry.');
+        $this->assertStringContainsString(
+            'The administrator 1 revoked the OAuth client ' . $client->clientId . ', ending 4 token(s).',
+            $this->logged(),
+        );
+        $this->assertNull(Hash::get(self::sessionData(), self::CREDENTIALS_KEY));
+
+        // The client page says it once, and offers nothing more.
+        $this->keepSession();
+        $this->get($this->viewPath($client));
+        $this->assertResponseOk();
+        $this->assertResponseContains('The client was revoked, and its tokens no longer work.');
+        $this->assertSame([], $this->buttonsOf($this->body(), $client));
+        $this->keepSession();
+        $this->get($this->viewPath($client));
+        $this->assertResponseNotContains('The client was revoked');
+    }
+
+    public function testAMetadataDocumentClientCannotBeRevokedFromThePage(): void
+    {
+        $events = self::collectEvents('OAuthServer.clientRevoked');
+        $client = $this->storeClient('Claude', ClientType::MetadataDocument, false, more: [
+            'clientId' => 'https://claude.example/client.json',
+        ]);
+        $this->storeToken($client, '1');
+        $this->enableAdminForAdministrators();
+        $this->signIn();
+        $this->enableCsrfToken();
+
+        $this->get($this->viewPath($client, '/revoke'));
+        $this->assertResponseCode(404);
+        $this->assertAdminHeaders('GET');
+        $this->post($this->viewPath($client, '/revoke'));
+        $this->assertResponseCode(404);
+        $this->assertAdminHeaders('POST');
+
+        $this->assertEquals($client, (new OrmStorage())->findClientById($client->id));
+        $this->assertSame(1, $this->liveTokens($client));
+        $this->assertCount(0, $events);
+        $this->assertStringNotContainsString('revoked the OAuth client', $this->logged());
+    }
+
+    public function testARevokedOrUnknownClientCannotBeRevoked(): void
+    {
+        $events = self::collectEvents('OAuthServer.clientRevoked');
+        $client = $this->storeClient('Gone', more: [
+            'revokedAt' => new DateTimeImmutable('2026-03-04 05:06:07 UTC'),
+        ]);
+        // A token the revocation left behind is not ended from here either.
+        $this->storeToken($client, '1');
+        $this->enableAdminForAdministrators();
+        $this->signIn();
+        $this->enableCsrfToken();
+
+        foreach ([$this->viewPath($client, '/revoke'), '/oauth/admin/clients/' . self::CLIENT_ID . '/revoke'] as $path) {
+            $this->get($path);
+            $this->assertResponseCode(404, $path);
+            $this->assertAdminHeaders('GET ' . $path);
+            $this->post($path);
+            $this->assertResponseCode(404, $path);
+            $this->assertAdminHeaders('POST ' . $path);
+        }
+
+        $this->assertEquals($client, (new OrmStorage())->findClientById($client->id));
+        $this->assertSame(1, $this->liveTokens($client));
+        $this->assertCount(0, $events);
+        $this->assertStringNotContainsString('revoked the OAuth client', $this->logged());
+    }
+
+    public function testEndSessionsRevokesTheTokensOfAMetadataDocumentClient(): void
+    {
+        $tokenEvents = self::collectEvents('OAuthServer.tokenRevoked');
+        $clientEvents = self::collectEvents('OAuthServer.clientRevoked');
+        $client = $this->storeClient('Claude', ClientType::MetadataDocument, false, more: [
+            'clientId' => 'https://claude.example/client.json',
+        ]);
+        $this->storeToken($client, '1');
+        $this->storeToken($client, '2');
+        $other = $this->storeClient('Other');
+        $this->storeToken($other, '1');
+        $this->enableAdminForAdministrators();
+        $this->signIn();
+        $path = $this->viewPath($client, '/sessions');
+
+        // It asks first, says what happens and how to block the application, and changes nothing.
+        $this->get($path);
+        $text = $this->assertConfirmationPage($path, 'the confirmation');
+        foreach (
+            [
+                'End all sessions of Claude',
+                'Every token of the application is revoked now',
+                'The application can still connect',
+                'cimd.allowedHosts',
+                'cimd.enabled',
+                'bin/cake oauth client revoke',
+            ] as $expected
+        ) {
+            $this->assertStringContainsString($expected, $text);
+        }
+        $this->assertSame(2, $this->viewVariable('connectedPeople'));
+        $this->assertSame(2, $this->liveTokens($client));
+        $this->assertCount(0, $tokenEvents);
+
+        $this->enableCsrfToken();
+        $this->post($path);
+
+        $this->assertResponseCode(303);
+        $this->assertRedirect(['_name' => 'oauth.admin.clients.view', 'id' => $client->id]);
+        $this->assertAdminHeaders('303 after ending the sessions');
+        $this->assertSame(0, $this->liveTokens($client));
+        $this->assertSame(1, $this->liveTokens($other));
+        // The client stays usable.
+        $this->assertEquals($client, (new OrmStorage())->findClientById($client->id));
+        $this->assertCount(0, $clientEvents);
+        $this->assertCount(1, $tokenEvents);
+        $revoked = $tokenEvents[0]->getData('event');
+        $this->assertInstanceOf(TokenRevoked::class, $revoked);
+        $this->assertSame(2, $revoked->count);
+        $this->assertSame($client->id, $revoked->clientInternalId);
+        $this->assertCount(1, $this->loggedEntries(), 'One log entry.');
+        $this->assertStringContainsString(
+            'The administrator 1 ended every session of the OAuth client https://claude.example/client.json: '
+            . '2 token(s) revoked.',
+            $this->logged(),
+        );
+
+        // The client page says it once; the client can still have its sessions ended later.
+        $this->keepSession();
+        $this->get($this->viewPath($client));
+        $this->assertResponseOk();
+        $this->assertResponseContains('Every session of the application was ended. It can still connect.');
+        $this->assertSame(['sessions'], $this->buttonsOf($this->body(), $client));
+        $this->assertSame(0, $this->viewVariable('connectedPeople'));
+        $this->keepSession();
+        $this->get($this->viewPath($client));
+        $this->assertResponseNotContains('Every session of the application was ended.');
+    }
+
+    public function testEndSessionsIsOnlyForMetadataDocumentClients(): void
+    {
+        $events = self::collectEvents('OAuthServer.tokenRevoked');
+        $clients = [
+            'manual' => $this->storeClient('Manual'),
+            'dynamic' => $this->storeClient('Dyn', ClientType::Dynamic, false),
+            'revoked metadata document' => $this->storeClient('Meta', ClientType::MetadataDocument, false, more: [
+                'clientId' => 'https://app.example/meta.json',
+                'revokedAt' => new DateTimeImmutable('2026-03-04 05:06:07 UTC'),
+            ]),
+        ];
+        foreach ($clients as $client) {
+            $this->storeToken($client, '1');
+        }
+        $this->enableAdminForAdministrators();
+        $this->signIn();
+        $this->enableCsrfToken();
+
+        foreach ($clients as $label => $client) {
+            $this->get($this->viewPath($client, '/sessions'));
+            $this->assertResponseCode(404, $label . ' GET');
+            $this->assertAdminHeaders($label . ' GET');
+            $this->post($this->viewPath($client, '/sessions'));
+            $this->assertResponseCode(404, $label . ' POST');
+            $this->assertAdminHeaders($label . ' POST');
+            $this->assertSame(1, $this->liveTokens($client), $label);
+            $this->assertEquals($client, (new OrmStorage())->findClientById($client->id), $label);
+        }
+        $this->get('/oauth/admin/clients/' . self::CLIENT_ID . '/sessions');
+        $this->assertResponseCode(404);
+        $this->post('/oauth/admin/clients/' . self::CLIENT_ID . '/sessions');
+        $this->assertResponseCode(404);
+
+        $this->assertCount(0, $events);
+        $this->assertStringNotContainsString('ended every session', $this->logged());
+    }
+
+    public function testAClientRevokedOrRemovedMeanwhileIs404(): void
+    {
+        $regenerated = self::collectEvents('OAuthServer.clientSecretRegenerated');
+        $revoked = self::collectEvents('OAuthServer.clientRevoked');
+        $this->enableAdminForAdministrators();
+        $this->signIn();
+        $this->enableCsrfToken();
+
+        // Revoked by somebody else after the page read it, before the core reads it again: no new secret.
+        $client = $this->storeClient('Racing');
+        self::betweenTheTwoReads(fn(Table $clients): int => $clients->updateAll(
+            ['revoked_at' => new DateTimeImmutable('2026-05-06 07:08:09 UTC')],
+            ['id' => $client->id],
+        ));
+        $this->post($this->viewPath($client, '/secret'));
+        $this->assertResponseCode(404);
+        $this->assertAdminHeaders('secret');
+        $this->assertNull(Hash::get(self::sessionData(), self::CREDENTIALS_KEY));
+        $this->assertSame($client->secretHash, (new OrmStorage())->findClientById($client->id)?->secretHash);
+        $this->assertCount(0, $regenerated);
+
+        // Removed meanwhile: nothing to revoke.
+        $gone = $this->storeClient('Removed');
+        self::betweenTheTwoReads(fn(Table $clients): int => $clients->deleteAll(['id' => $gone->id]));
+        $this->post($this->viewPath($gone, '/revoke'));
+        $this->assertResponseCode(404);
+        $this->assertAdminHeaders('revoke');
+        $this->assertCount(0, $revoked);
+
+        $this->assertStringNotContainsString('regenerated', $this->logged());
+        $this->assertStringNotContainsString('revoked the OAuth client', $this->logged());
+    }
+
+    public function testTheCredentialsAreShownOnlyToTheAdministratorWhoAskedForThem(): void
+    {
+        // Ada and Grace may both manage clients here.
+        $this->enableAdmin(fn(): bool => true);
+        $this->signIn();
+        $this->enableCsrfToken();
+        $this->post('/oauth/admin/clients/new', [
+            'name' => 'Reports',
+            'kind' => 'web',
+            'redirect_uris' => ['https://app.example/cb'],
+        ]);
+        $this->assertResponseCode(303);
+        $credentials = $this->storedCredentials();
+        $this->assertSame('1', $credentials['admin']);
+        $secret = $credentials['secret'];
+        $this->assertIsString($secret);
+        $client = $this->createdClient();
+
+        // Grace signs in on the same browser before the page opens: she sees no secret, and it is gone for good.
+        $this->keepSession();
+        $this->session(['Auth' => ['id' => 2]]);
+        $this->get('/oauth/admin/clients/credentials');
+        $this->assertResponseOk();
+        $this->assertAdminHeaders('another administrator');
+        $html = $this->body();
+        $this->assertStringNotContainsString($secret, $html);
+        $this->assertStringNotContainsString($client->clientId, $html);
+        $this->assertStringContainsString('These credentials were already shown', $html);
+        $this->assertNull(Hash::get(self::sessionData(), self::CREDENTIALS_KEY), 'The key was discarded.');
+
+        $this->keepSession();
+        $this->session(['Auth' => ['id' => 1]]);
+        $this->get('/oauth/admin/clients/credentials');
+        $this->assertResponseOk();
+        $this->assertStringNotContainsString($secret, $this->body());
+    }
+
+    public function testTheCredentialsOfAClientRevokedOrRemovedMeanwhileAreNotShown(): void
+    {
+        $changes = [
+            'revoked' => fn(Client $client) => (new OrmStorage())->saveClient(
+                $client->withRevokedAt(new DateTimeImmutable('2026-05-06 07:08:09 UTC')),
+            ),
+            'removed' => fn(Client $client) => $this->fetchTable('CakeDC/OAuthServer.OauthClients')
+                ->deleteAll(['id' => $client->id]),
+        ];
+        foreach ($changes as $label => $change) {
+            $this->postNewClient(['name' => 'Reports', 'kind' => 'service']);
+            $this->assertResponseCode(303, $label);
+            $secret = $this->storedCredentials()['secret'];
+            $this->assertIsString($secret);
+            $client = $this->createdClient();
+            $change($client);
+
+            $html = $this->openCredentials();
+
+            $this->assertStringNotContainsString($secret, $html, $label);
+            $this->assertStringNotContainsString($client->clientId, $html, $label);
+            $this->assertStringContainsString(
+                'This client was revoked or no longer exists, so its credentials are not shown.',
+                $html,
+                $label,
+            );
+            $this->assertStringNotContainsString('These credentials were already shown', $html, $label);
+            $this->assertNull(Hash::get(self::sessionData(), self::CREDENTIALS_KEY), $label);
+        }
     }
 }

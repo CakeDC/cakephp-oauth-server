@@ -355,3 +355,45 @@ msgstr "No"
 
 msgid "This client is described by a metadata document, so it cannot be revoked here. To block the application, use the cimd.allowedHosts or cimd.enabled settings. To revoke it for good, run bin/cake oauth client revoke."
 msgstr "Este cliente se describe con un documento de metadatos, así que aquí no se puede revocar. Para bloquear la aplicación usa los ajustes cimd.allowedHosts o cimd.enabled. Para revocarlo de forma permanente, ejecuta bin/cake oauth client revoke."
+
+msgid "This client was revoked or no longer exists, so its credentials are not shown."
+msgstr "Este cliente se revocó o ya no existe, así que sus credenciales no se muestran."
+
+msgid "Regenerate the secret of {0}"
+msgstr "Generar un secreto nuevo para {0}"
+
+msgid "A new secret replaces the current one. The current secret stops working at once: the application cannot get new tokens until it is set up with the new secret."
+msgstr "Un secreto nuevo sustituye al actual. El secreto actual deja de funcionar en el acto: la aplicación no puede obtener tokens nuevos hasta que se configure con el secreto nuevo."
+
+msgid "Tokens already issued stay valid until they expire."
+msgstr "Los tokens ya emitidos siguen siendo válidos hasta que caduquen."
+
+msgid "The new secret is shown once, on the next page."
+msgstr "El secreto nuevo se muestra una sola vez, en la página siguiente."
+
+msgid "Revoke {0}"
+msgstr "Revocar {0}"
+
+msgid "Revoking is permanent: the client can never connect again, and this cannot be undone."
+msgstr "Revocar es permanente: el cliente no podrá volver a conectarse, y no se puede deshacer."
+
+msgid "Every token of the client ends now, so everyone connected through it loses access."
+msgstr "Todos los tokens del cliente terminan ahora, así que todas las personas conectadas a través de él pierden el acceso."
+
+msgid "Revoke the client"
+msgstr "Revocar el cliente"
+
+msgid "End all sessions of {0}"
+msgstr "Cerrar todas las sesiones de {0}"
+
+msgid "Every token of the application is revoked now, so everyone connected through it has to connect again."
+msgstr "Todos los tokens de la aplicación se revocan ahora, así que todas las personas conectadas a través de ella tendrán que volver a conectarse."
+
+msgid "The application can still connect: this does not block it. To block it, use the cimd.allowedHosts or cimd.enabled settings. To revoke it for good, run bin/cake oauth client revoke."
+msgstr "La aplicación puede seguir conectándose: esto no la bloquea. Para bloquearla usa los ajustes cimd.allowedHosts o cimd.enabled. Para revocarla de forma permanente, ejecuta bin/cake oauth client revoke."
+
+msgid "The client was revoked, and its tokens no longer work."
+msgstr "El cliente quedó revocado y sus tokens ya no funcionan."
+
+msgid "Every session of the application was ended. It can still connect."
+msgstr "Se cerraron todas las sesiones de la aplicación. Puede volver a conectarse."

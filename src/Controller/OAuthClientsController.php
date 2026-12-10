@@ -36,6 +36,7 @@ use LogicException;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
+use SensitiveParameter;
 use Throwable;
 
 /**
@@ -293,18 +294,60 @@ class OAuthClientsController extends Controller
         $this->admin();
         $client = $this->client($id);
         $notice = $this->request->is('get') ? $this->request->getSession()->consume(self::NOTICE_KEY) : null;
-        $active = !$client->isRevoked();
-        $manual = $client->type === ClientType::Registered;
-        $metadata = $client->type === ClientType::MetadataDocument;
         $this->set([
             'client' => $client,
             'connectedPeople' => $this->connectedPeople($client),
-            'canEdit' => $manual && $active,
-            'canRegenerate' => $manual && $active && $client->authMethod !== ClientAuthMethod::None,
-            'canRevoke' => $active && !$metadata,
-            'canEndSessions' => $metadata && $active,
+            'canEdit' => self::canEdit($client),
+            'canRegenerate' => self::canRegenerate($client),
+            'canRevoke' => self::canRevoke($client),
+            'canEndSessions' => self::canEndSessions($client),
             'notice' => is_string($notice) ? $notice : null,
         ]);
+    }
+
+    /**
+     * Whether a client can be edited here: registered by hand and not revoked.
+     *
+     * @param \CakeDC\OAuth\Server\Client\Client $client The client.
+     * @return bool
+     */
+    private static function canEdit(Client $client): bool
+    {
+        return $client->type === ClientType::Registered && !$client->isRevoked();
+    }
+
+    /**
+     * Whether a client's secret can be regenerated here: registered by hand, confidential, not revoked.
+     *
+     * @param \CakeDC\OAuth\Server\Client\Client $client The client.
+     * @return bool
+     */
+    private static function canRegenerate(Client $client): bool
+    {
+        return self::canEdit($client) && $client->authMethod !== ClientAuthMethod::None;
+    }
+
+    /**
+     * Whether a client can be revoked here: not revoked, and not a metadata document client (revoking one would
+     * lock its application out for everyone, for good; it is blocked with `cimd.allowedHosts` or `cimd.enabled`).
+     *
+     * @param \CakeDC\OAuth\Server\Client\Client $client The client.
+     * @return bool
+     */
+    private static function canRevoke(Client $client): bool
+    {
+        return !$client->isRevoked() && $client->type !== ClientType::MetadataDocument;
+    }
+
+    /**
+     * Whether every session of a client can be ended here: a metadata document client, not revoked.
+     *
+     * @param \CakeDC\OAuth\Server\Client\Client $client The client.
+     * @return bool
+     */
+    private static function canEndSessions(Client $client): bool
+    {
+        return $client->type === ClientType::MetadataDocument && !$client->isRevoked();
     }
 
     /**
@@ -326,7 +369,7 @@ class OAuthClientsController extends Controller
     {
         $this->admin();
         $client = $this->client($id);
-        if ($client->type !== ClientType::Registered || $client->isRevoked()) {
+        if (!self::canEdit($client)) {
             throw new NotFoundException();
         }
         $kind = self::kindOf($client);
@@ -402,6 +445,142 @@ class OAuthClientsController extends Controller
         ]);
 
         return $this->redirect(['_name' => 'oauth.admin.clients.view', 'id' => $updated->id], 303);
+    }
+
+    /**
+     * GET/POST {prefix}/admin/clients/{id}/secret: regenerates the secret of a confidential client registered by hand.
+     *
+     * A GET asks first (templates/OAuthClients/confirm.php): the current secret stops working at once, and tokens
+     * already issued stay valid. A POST replaces it through the core (`ClientRegistrar::regenerateSecret()`), keeps the
+     * new one in the session for the credentials page, logs it on the `oauth` scope (the administrator and the
+     * client_id, never the secret), and answers with a 303 to that page, which shows it once.
+     *
+     * @param string $id The client's internal id (a UUID by the route).
+     * @return \Cake\Http\Response|null
+     * @throws \Cake\Http\Exception\NotFoundException When there is no such client, or its page does not offer this
+     *   (public, not registered by hand, or revoked, also when that changed meanwhile).
+     */
+    public function secret(string $id): ?Response
+    {
+        $this->admin();
+        $client = $this->client($id);
+        if (!self::canRegenerate($client)) {
+            throw new NotFoundException();
+        }
+        if (!$this->request->is('post')) {
+            return $this->confirm($client, 'secret');
+        }
+        try {
+            $regenerated = $this->server()->clientRegistrar()->regenerateSecret($client);
+        } catch (ClientNotEditableException) {
+            // Revoked or gone since it was read.
+            throw new NotFoundException();
+        }
+        $this->keepCredentials($regenerated['client'], $regenerated['secret']);
+        (new CakeLogger())->info('The administrator {admin} regenerated the secret of the OAuth client {client_id}.', [
+            'admin' => $this->admin()->subject,
+            'client_id' => $regenerated['client']->clientId,
+        ]);
+
+        return $this->redirect(['_name' => 'oauth.admin.clients.credentials'], 303);
+    }
+
+    /**
+     * GET/POST {prefix}/admin/clients/{id}/revoke: revokes a client registered by hand or self-registered, for good.
+     *
+     * A GET asks first (templates/OAuthClients/confirm.php): it is permanent and ends every token of the client, and
+     * how many people are connected through it. A POST revokes it through the core (`ClientRegistrar::revoke()`,
+     * which also ends its tokens and pending codes), logs it on the `oauth` scope (the administrator, the client_id
+     * and how many tokens ended), leaves a notice for the client page and answers with a 303 to it. A metadata
+     * document client has no such page: see sessions().
+     *
+     * @param string $id The client's internal id (a UUID by the route).
+     * @return \Cake\Http\Response|null
+     * @throws \Cake\Http\Exception\NotFoundException When there is no such client, or it is revoked already, or it is
+     *   a metadata document client.
+     */
+    public function revoke(string $id): ?Response
+    {
+        $this->admin();
+        $client = $this->client($id);
+        if (!self::canRevoke($client)) {
+            throw new NotFoundException();
+        }
+        if (!$this->request->is('post')) {
+            return $this->confirm($client, 'revoke');
+        }
+        try {
+            $tokens = $this->server()->clientRegistrar()->revoke($client);
+        } catch (ClientNotEditableException) {
+            // Gone since it was read.
+            throw new NotFoundException();
+        }
+        $this->request->getSession()->write(
+            self::NOTICE_KEY,
+            __d('oauth_server', 'The client was revoked, and its tokens no longer work.'),
+        );
+        (new CakeLogger())->info(
+            'The administrator {admin} revoked the OAuth client {client_id}, ending {tokens} token(s).',
+            ['admin' => $this->admin()->subject, 'client_id' => $client->clientId, 'tokens' => $tokens],
+        );
+
+        return $this->redirect(['_name' => 'oauth.admin.clients.view', 'id' => $client->id], 303);
+    }
+
+    /**
+     * GET/POST {prefix}/admin/clients/{id}/sessions: ends every session of a metadata document client.
+     *
+     * A GET asks first (templates/OAuthClients/confirm.php): every token of the application is revoked, the
+     * application can still connect, and blocking it is done with `cimd.allowedHosts` or `cimd.enabled` (revoking it
+     * for good with `bin/cake oauth client revoke`). A POST revokes its tokens and pending codes through the core
+     * (`TokenRevoker::revokeAllForClient()`) and leaves the client as it is, logs it on the `oauth` scope (the
+     * administrator, the client_id and how many tokens ended), leaves a notice for the client page and answers with
+     * a 303 to it.
+     *
+     * @param string $id The client's internal id (a UUID by the route).
+     * @return \Cake\Http\Response|null
+     * @throws \Cake\Http\Exception\NotFoundException When there is no such client, or it is not a metadata document
+     *   client, or it is revoked.
+     */
+    public function sessions(string $id): ?Response
+    {
+        $this->admin();
+        $client = $this->client($id);
+        if (!self::canEndSessions($client)) {
+            throw new NotFoundException();
+        }
+        if (!$this->request->is('post')) {
+            return $this->confirm($client, 'sessions');
+        }
+        $tokens = $this->server()->tokenRevoker()->revokeAllForClient($client);
+        $this->request->getSession()->write(
+            self::NOTICE_KEY,
+            __d('oauth_server', 'Every session of the application was ended. It can still connect.'),
+        );
+        (new CakeLogger())->info(
+            'The administrator {admin} ended every session of the OAuth client {client_id}: {tokens} token(s) revoked.',
+            ['admin' => $this->admin()->subject, 'client_id' => $client->clientId, 'tokens' => $tokens],
+        );
+
+        return $this->redirect(['_name' => 'oauth.admin.clients.view', 'id' => $client->id], 303);
+    }
+
+    /**
+     * Renders templates/OAuthClients/confirm.php: what $operation will do to the client, and the form that does it.
+     *
+     * @param \CakeDC\OAuth\Server\Client\Client $client The client.
+     * @param string $operation `secret`, `revoke` or `sessions`, the action the form posts to.
+     * @return \Cake\Http\Response
+     */
+    private function confirm(Client $client, string $operation): Response
+    {
+        $this->set([
+            'client' => $client,
+            'operation' => $operation,
+            'connectedPeople' => $this->connectedPeople($client),
+        ]);
+
+        return $this->render('confirm');
     }
 
     /**
@@ -523,28 +702,42 @@ class OAuthClientsController extends Controller
      *
      * The page takes them out of the session as it shows them, so a reload, a second tab or the back button finds
      * nothing and says they were already shown. Only a GET takes them: a HEAD, which shows nobody anything, leaves
-     * them for the GET that follows.
+     * them for the GET that follows. They are shown only to the administrator who created the client or regenerated
+     * the secret: anybody else signed in on that browser meanwhile gets the "already shown" page, and the
+     * credentials are discarded. A client revoked or removed since then shows nothing either, and says so.
      *
      * Sets `client` (the core Client, or null when there is nothing to show), `secret` (its plaintext secret, or null
-     * for a public client and when there is nothing to show) and `endpoints` (issuer, authorization, token and metadata
-     * URLs, from the server's settings).
+     * for a public client and when there is nothing to show), `clientGone` (true when the credentials were for a
+     * client that has been revoked or removed since) and `endpoints` (issuer, authorization, token and metadata URLs,
+     * from the server's settings).
      *
      * @return void
      */
     public function credentials(): void
     {
-        $this->admin();
+        $admin = $this->admin();
         $config = $this->server()->config();
         $client = null;
         $secret = null;
+        $gone = false;
         $stored = $this->request->is('get') ? $this->request->getSession()->consume(self::CREDENTIALS_KEY) : null;
-        if (is_array($stored) && is_string($stored['id'] ?? null)) {
+        if (
+            is_array($stored)
+            && is_string($stored['id'] ?? null)
+            && ($stored['admin'] ?? null) === $admin->subject
+        ) {
             $client = $this->storage()->findClientById($stored['id']);
-            $secret = $client !== null && is_string($stored['secret'] ?? null) ? $stored['secret'] : null;
+            if ($client === null || $client->isRevoked()) {
+                $client = null;
+                $gone = true;
+            } else {
+                $secret = is_string($stored['secret'] ?? null) ? $stored['secret'] : null;
+            }
         }
         $this->set([
             'client' => $client,
             'secret' => $secret,
+            'clientGone' => $gone,
             'endpoints' => [
                 'issuer' => $config->issuer,
                 'authorization' => $config->endpointUrl('authorize'),
@@ -580,16 +773,30 @@ class OAuthClientsController extends Controller
             $kind['applicationType'],
         );
         $client = $created['client'];
-        $this->request->getSession()->write(self::CREDENTIALS_KEY, [
-            'id' => $client->id,
-            'secret' => $created['secret'],
-        ]);
+        $this->keepCredentials($client, $created['secret']);
         (new CakeLogger())->info('The administrator {admin} created the OAuth client {client_id}.', [
             'admin' => $this->admin()->subject,
             'client_id' => $client->clientId,
         ]);
 
         return $this->redirect(['_name' => 'oauth.admin.clients.credentials'], 303);
+    }
+
+    /**
+     * Keeps a client's credentials in the session for the credentials page, with the subject of the administrator
+     * who may see them. The plaintext secret goes to this session key and nowhere else.
+     *
+     * @param \CakeDC\OAuth\Server\Client\Client $client The client.
+     * @param string|null $secret Its plaintext secret; null for a public client.
+     * @return void
+     */
+    private function keepCredentials(Client $client, #[SensitiveParameter] ?string $secret): void
+    {
+        $this->request->getSession()->write(self::CREDENTIALS_KEY, [
+            'id' => $client->id,
+            'secret' => $secret,
+            'admin' => $this->admin()->subject,
+        ]);
     }
 
     /**

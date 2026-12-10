@@ -353,3 +353,45 @@ msgstr ""
 
 msgid "This client is described by a metadata document, so it cannot be revoked here. To block the application, use the cimd.allowedHosts or cimd.enabled settings. To revoke it for good, run bin/cake oauth client revoke."
 msgstr ""
+
+msgid "This client was revoked or no longer exists, so its credentials are not shown."
+msgstr ""
+
+msgid "Regenerate the secret of {0}"
+msgstr ""
+
+msgid "A new secret replaces the current one. The current secret stops working at once: the application cannot get new tokens until it is set up with the new secret."
+msgstr ""
+
+msgid "Tokens already issued stay valid until they expire."
+msgstr ""
+
+msgid "The new secret is shown once, on the next page."
+msgstr ""
+
+msgid "Revoke {0}"
+msgstr ""
+
+msgid "Revoking is permanent: the client can never connect again, and this cannot be undone."
+msgstr ""
+
+msgid "Every token of the client ends now, so everyone connected through it loses access."
+msgstr ""
+
+msgid "Revoke the client"
+msgstr ""
+
+msgid "End all sessions of {0}"
+msgstr ""
+
+msgid "Every token of the application is revoked now, so everyone connected through it has to connect again."
+msgstr ""
+
+msgid "The application can still connect: this does not block it. To block it, use the cimd.allowedHosts or cimd.enabled settings. To revoke it for good, run bin/cake oauth client revoke."
+msgstr ""
+
+msgid "The client was revoked, and its tokens no longer work."
+msgstr ""
+
+msgid "Every session of the application was ended. It can still connect."
+msgstr ""
