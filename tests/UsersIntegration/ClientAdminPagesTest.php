@@ -153,9 +153,10 @@ class ClientAdminPagesTest extends TestCase
     public function testASuperuserNeedsNoRuleOfItsOwn(): void
     {
         // As docs/admin.md says: cakedc/users lets a superuser through RBAC, so canManage is all there is to add.
+        // The role is the one `users add_superuser` of cakedc/users 11 gives, which no default rule opens.
         $this->enableAdmin(fn(mixed $identity): bool => $identity !== null && (bool)($identity['is_superuser'] ?? false));
         $this->permissions([]);
-        $this->session(['Auth' => $this->createUser('admin', true)]);
+        $this->session(['Auth' => $this->createUser('superuser', true)]);
 
         $this->get($this->prefix . '/admin/clients');
 

@@ -50,20 +50,20 @@ person: reloaded from the users table, as `userProvider.canAuthorize` receives i
 
 ### With cakedc/users
 
-`bin/cake users add_superuser` creates a user with the role `admin` and `is_superuser` set to true (cakedc/users
-has no `superuser` role). Such a user already gets past the authorization of cakedc/users on every page: its
-`SuperuserPolicy` lets anyone with `is_superuser` through, and the default rules of
-`vendor/cakedc/users/config/permissions.php` let the role `admin` reach every plugin and controller. When your
-superusers are the people who manage clients, a `canManage` that checks the same flag is all you add:
+`bin/cake users add_superuser` of cakedc/users 11 creates a user with the role `superuser` and `is_superuser` set to
+true. Such a user already gets past the authorization of cakedc/users on every page: the `SuperuserPolicy` of
+cakedc/auth lets anyone with `is_superuser` through, whatever the role and the rules. When your superusers are the
+people who manage clients, a `canManage` that checks the same flag is all you add:
 
 ```php
 'canManage' => fn ($identity, \Cake\Http\ServerRequest $request): bool
     => $identity !== null && (bool)($identity['is_superuser'] ?? false),
 ```
 
-A rule for `OAuthClients` is essential when people of another role manage clients, or when your
-`config/permissions.php` no longer has the default rule that opens everything to `admin`. Without it, cakedc/auth
-refuses the pages before `canManage` runs, because the plugin does not open the controller for you
+A rule for `OAuthClients` is essential when people who are not superusers manage clients. The default rules of
+`vendor/cakedc/users/config/permissions.php` let the role `admin` reach every plugin and controller, so only people
+with that role get in without one, and only while your `config/permissions.php` keeps that rule. Without a rule,
+cakedc/auth refuses the pages before `canManage` runs, because the plugin does not open the controller for you
 ([cakedc-users](cakedc-users.md#using-rbac-to-decide-who-may-authorize) shows where the rules live).
 
 Add the rule to the rules your application already has. Your `config/permissions.php` replaces the defaults of
@@ -190,7 +190,7 @@ their routes, as in [installation](installation.md#csrf). A change (any request 
 not go through it is refused with 403, and the refusal is logged on the `oauth` scope as a warning.
 While the pages are enabled, `OAuthServer::csrfSkip()` never skips `<routePrefix>/admin/clients` or anything below
 it, whatever your `tokenPaths` are. Your own routes elsewhere below `<routePrefix>/admin` are judged like any other
-route, and so is every path there while the pages are off, as in 2.0.
+route, and so is every path there while the pages are off, as in 1.1.
 
 ## The pages
 
