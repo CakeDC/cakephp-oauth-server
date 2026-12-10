@@ -10,13 +10,17 @@ use Cake\Event\EventInterface;
 use Cake\Http\Exception\ForbiddenException;
 use Cake\Http\Exception\HttpException;
 use Cake\Http\Exception\NotFoundException;
+use Cake\Http\Response;
 use Cake\Http\ResponseFactory;
 use Cake\Http\StreamFactory;
 use Cake\ORM\Locator\LocatorAwareTrait;
 use Cake\ORM\Table;
 use CakeDC\OAuth\Server\AuthorizationServer;
+use CakeDC\OAuth\Server\Client\ApplicationType;
 use CakeDC\OAuth\Server\Client\Client;
 use CakeDC\OAuth\Server\Client\ClientType;
+use CakeDC\OAuth\Server\Client\GrantType;
+use CakeDC\OAuth\Server\Exception\InvalidClientException;
 use CakeDC\OAuth\Server\Http\HttpResponder;
 use CakeDC\OAuth\Server\Owner\ResourceOwner;
 use CakeDC\OAuth\Server\Token\TokenGenerator;
@@ -79,6 +83,63 @@ class OAuthClientsController extends Controller
         'manual' => ClientType::Registered,
         'dynamic' => ClientType::Dynamic,
         'metadata' => ClientType::MetadataDocument,
+    ];
+
+    /**
+     * The session key that keeps a client's credentials, its plaintext secret included, from the request that made
+     * them until the credentials page shows them, once.
+     */
+    private const CREDENTIALS_KEY = 'OAuthServer.admin.credentials';
+
+    /**
+     * At most this many redirect URI inputs on a client form, as many URIs as the core registers.
+     */
+    private const MAX_URI_ROWS = 10;
+
+    /**
+     * The kinds of the new client form, and what each one registers.
+     *
+     * @var array<string, array{confidential: bool, grantTypes: list<string>, applicationType: \CakeDC\OAuth\Server\Client\ApplicationType}>
+     */
+    private const KINDS = [
+        // A web application with a server: it keeps a secret and signs people in.
+        'web' => [
+            'confidential' => true,
+            'grantTypes' => [GrantType::AUTHORIZATION_CODE, GrantType::REFRESH_TOKEN],
+            'applicationType' => ApplicationType::Web,
+        ],
+        // A browser application (an SPA): public, PKCE only.
+        'browser' => [
+            'confidential' => false,
+            'grantTypes' => [GrantType::AUTHORIZATION_CODE, GrantType::REFRESH_TOKEN],
+            'applicationType' => ApplicationType::Web,
+        ],
+        // A mobile or desktop application: public, and its redirect URIs may be loopback http or private-use schemes.
+        'native' => [
+            'confidential' => false,
+            'grantTypes' => [GrantType::AUTHORIZATION_CODE, GrantType::REFRESH_TOKEN],
+            'applicationType' => ApplicationType::Native,
+        ],
+        // A service without a user: a secret, client credentials only, no redirect URIs.
+        'service' => [
+            'confidential' => true,
+            'grantTypes' => [GrantType::CLIENT_CREDENTIALS],
+            'applicationType' => ApplicationType::Web,
+        ],
+    ];
+
+    /**
+     * What the new client form shows before anything is typed.
+     *
+     * @var array{name: string, kind: string, redirect_uris: list<string>, scopes_mode: string, scopes: list<string>, introspection: bool}
+     */
+    private const NEW_CLIENT = [
+        'name' => '',
+        'kind' => 'web',
+        'redirect_uris' => [],
+        'scopes_mode' => 'any',
+        'scopes' => [],
+        'introspection' => false,
     ];
 
     private ?AuthorizationServer $server = null;
@@ -221,6 +282,315 @@ class OAuthClientsController extends Controller
             'origin' => is_string($origin) && ($origin === 'all' || isset(self::ORIGINS[$origin])) ? $origin : 'all',
             'status' => in_array($status, ['active', 'revoked', 'all'], true) ? (string)$status : 'active',
         ];
+    }
+
+    /**
+     * GET/POST {prefix}/admin/clients/new: the new client form (templates/OAuthClients/form.php).
+     *
+     * A POST with `more` shows the form again with one more redirect URI row and saves nothing. Any other POST
+     * registers the client through the core (`ClientRegistrar::create()`) with what the chosen kind stands for (see
+     * KINDS); on success the credentials go to the session for the credentials page, the creation is logged on the
+     * `oauth` scope, and the answer is a 303 to that page. A refusal shows the form again, as typed, with the message
+     * next to the field that caused it, and stores nothing.
+     *
+     * @return \Cake\Http\Response|null
+     */
+    public function add(): ?Response
+    {
+        $this->admin();
+        $form = ['values' => self::NEW_CLIENT, 'errors' => [], 'rows' => 0];
+        $more = false;
+        if ($this->request->is('post')) {
+            $form = $this->postedClientForm(true);
+            $more = $this->request->getData('more') !== null;
+            if ($more) {
+                // Nothing is checked yet: the person is still typing.
+                $form['errors'] = [];
+            } elseif ($form['errors'] === []) {
+                try {
+                    return $this->createClient($form['values']);
+                } catch (InvalidClientException $e) {
+                    $form['errors'] = self::clientErrors($e, $form['values']['redirect_uris']);
+                }
+            }
+        }
+
+        return $this->renderClientForm(
+            __d('oauth_server', 'New OAuth client'),
+            ['_name' => 'oauth.admin.clients.add'],
+            __d('oauth_server', 'Create client'),
+            true,
+            $form['values'],
+            $form['errors'],
+            self::uriRows(count($form['values']['redirect_uris']), $form['rows'], $more),
+        );
+    }
+
+    /**
+     * GET {prefix}/admin/clients/credentials: a client's credentials, shown once
+     * (templates/OAuthClients/credentials.php).
+     *
+     * The page takes them out of the session as it shows them, so a reload, a second tab or the back button finds
+     * nothing and says they were already shown. Only a GET takes them: a HEAD, which shows nobody anything, leaves
+     * them for the GET that follows.
+     *
+     * Sets `client` (the core Client, or null when there is nothing to show), `secret` (its plaintext secret, or null
+     * for a public client and when there is nothing to show) and `endpoints` (issuer, authorization, token and metadata
+     * URLs, from the server's settings).
+     *
+     * @return void
+     */
+    public function credentials(): void
+    {
+        $this->admin();
+        $config = $this->server()->config();
+        $client = null;
+        $secret = null;
+        $stored = $this->request->is('get') ? $this->request->getSession()->consume(self::CREDENTIALS_KEY) : null;
+        if (is_array($stored) && is_string($stored['id'] ?? null)) {
+            $client = $this->storage()->findClientById($stored['id']);
+            $secret = $client !== null && is_string($stored['secret'] ?? null) ? $stored['secret'] : null;
+        }
+        $this->set([
+            'client' => $client,
+            'secret' => $secret,
+            'endpoints' => [
+                'issuer' => $config->issuer,
+                'authorization' => $config->endpointUrl('authorize'),
+                'token' => $config->endpointUrl('token'),
+                'metadata' => $config->metadataUrl(),
+            ],
+        ]);
+    }
+
+    /**
+     * Registers the client of a valid new client form, keeps its credentials in the session for the credentials
+     * page, logs the creation, and sends the browser there (303, so a reload does not post again).
+     *
+     * The plaintext secret goes to that session key and nowhere else: not to the log, a flash message or the
+     * redirect.
+     *
+     * @param array{name: string, kind: string, redirect_uris: list<string>, scopes_mode: string, scopes: list<string>, introspection: bool} $values The form, with a known kind.
+     * @return \Cake\Http\Response|null The redirect; null when a `Controller.beforeRedirect` listener stopped it.
+     * @throws \CakeDC\OAuth\Server\Exception\InvalidClientException When the core refuses it; nothing is stored then.
+     */
+    private function createClient(array $values): ?Response
+    {
+        $kind = self::KINDS[$values['kind']];
+        $created = $this->server()->clientRegistrar()->create(
+            $values['name'],
+            // A service has no redirect URIs, whatever was typed.
+            $values['kind'] === 'service' ? [] : $values['redirect_uris'],
+            $kind['confidential'],
+            $kind['grantTypes'],
+            self::scopesFor($values),
+            // Introspection needs a secret: ignored for the public kinds.
+            $kind['confidential'] && $values['introspection'],
+            $kind['applicationType'],
+        );
+        $client = $created['client'];
+        $this->request->getSession()->write(self::CREDENTIALS_KEY, [
+            'id' => $client->id,
+            'secret' => $created['secret'],
+        ]);
+        (new CakeLogger())->info('The administrator {admin} created the OAuth client {client_id}.', [
+            'admin' => $this->admin()->subject,
+            'client_id' => $client->clientId,
+        ]);
+
+        return $this->redirect(['_name' => 'oauth.admin.clients.credentials'], 303);
+    }
+
+    /**
+     * Reads a posted client form: the values to show again, what is wrong with their shape, and how many redirect URI
+     * rows were posted.
+     *
+     * Tampered input is a field error, never a 500: a kind that is not one of KINDS, redirect URIs or scopes that are
+     * not a list of strings, "only these scopes" with none. The redirect URIs are trimmed and the empty ones dropped;
+     * the core checks the rest (see clientErrors()). The edit form, which has no kind, reads its POST with $withKind
+     * false.
+     *
+     * @param bool $withKind Whether the form has the kind; without it the kind stays '' and a posted one is ignored.
+     * @return array{values: array{name: string, kind: string, redirect_uris: list<string>, scopes_mode: string, scopes: list<string>, introspection: bool}, errors: array<string, string>, rows: int}
+     */
+    private function postedClientForm(bool $withKind): array
+    {
+        $errors = [];
+        $kind = '';
+        if ($withKind) {
+            $posted = $this->request->getData('kind');
+            $kind = is_string($posted) && isset(self::KINDS[$posted]) ? $posted : '';
+            if ($kind === '') {
+                $errors['kind'] = __d('oauth_server', 'Choose the kind of application.');
+            }
+        }
+        $rows = 0;
+        $uris = self::strings($this->request->getData('redirect_uris'));
+        if ($uris === null) {
+            $errors['redirect_uris'] = __d('oauth_server', 'Enter each redirect URI in a field of its own.');
+            $uris = [];
+        } else {
+            $rows = count($uris);
+            $uris = array_values(array_filter(array_map('trim', $uris), fn(string $uri): bool => $uri !== ''));
+        }
+        $mode = $this->request->getData('scopes_mode') === 'some' ? 'some' : 'any';
+        $scopes = self::strings($this->request->getData('scopes'));
+        if ($mode === 'some' && $scopes === null) {
+            $errors['scopes'] = __d('oauth_server', 'Choose the scopes from the list.');
+        } elseif ($mode === 'some' && $scopes === []) {
+            $errors['scopes'] = __d('oauth_server', 'Choose at least one scope, or allow any scope.');
+        }
+        $name = $this->request->getData('name');
+
+        return [
+            'values' => [
+                'name' => is_string($name) ? $name : '',
+                'kind' => $kind,
+                'redirect_uris' => $uris,
+                'scopes_mode' => $mode,
+                'scopes' => array_values(array_unique($scopes ?? [])),
+                'introspection' => filter_var($this->request->getData('introspection'), FILTER_VALIDATE_BOOL),
+            ],
+            'errors' => $errors,
+            'rows' => $rows,
+        ];
+    }
+
+    /**
+     * A posted list of strings: [] when it was not posted, null when it is anything but an array of strings (a string,
+     * a nested array).
+     *
+     * @param mixed $value The posted value.
+     * @return list<string>|null
+     */
+    private static function strings(mixed $value): ?array
+    {
+        if ($value === null) {
+            return [];
+        }
+        if (!is_array($value)) {
+            return null;
+        }
+        $strings = [];
+        foreach ($value as $one) {
+            if (!is_string($one)) {
+                return null;
+            }
+            $strings[] = $one;
+        }
+
+        return $strings;
+    }
+
+    /**
+     * The scopes argument of the core for a client form: null for any scope, otherwise the chosen ones.
+     *
+     * @param array{scopes_mode: string, scopes: list<string>} $values The form.
+     * @return list<string>|null
+     */
+    private static function scopesFor(array $values): ?array
+    {
+        return $values['scopes_mode'] === 'some' ? $values['scopes'] : null;
+    }
+
+    /**
+     * Where the core's refusal shows on a client form, by the error keys of form.php: next to the redirect URI it
+     * names (`redirect_uris.N`), next to the URI list, the name, the scopes or the introspection box, and at the top
+     * of the form (`form`) for a field the form has no input for (the grant types).
+     *
+     * @param \CakeDC\OAuth\Server\Exception\InvalidClientException $e The refusal.
+     * @param list<string> $uris The redirect URIs as the form shows them again.
+     * @return array<string, string>
+     */
+    private static function clientErrors(InvalidClientException $e, array $uris): array
+    {
+        $field = match ($e->field) {
+            InvalidClientException::FIELD_NAME => 'name',
+            InvalidClientException::FIELD_REDIRECT_URIS => 'redirect_uris',
+            InvalidClientException::FIELD_SCOPES => 'scopes',
+            InvalidClientException::FIELD_INTROSPECTION => 'introspection',
+            default => 'form',
+        };
+        if ($field === 'redirect_uris' && $e->redirectUri !== null) {
+            $index = array_search($e->redirectUri, $uris, true);
+            if (is_int($index) && $index < self::MAX_URI_ROWS) {
+                $field = 'redirect_uris.' . $index;
+            }
+        }
+
+        return [$field => $e->getMessage()];
+    }
+
+    /**
+     * How many redirect URI inputs a client form shows: the URIs and one spare empty row; one more than were posted
+     * when the person asked for another; never more than MAX_URI_ROWS.
+     *
+     * @param int $uris How many URIs the form holds.
+     * @param int $posted How many rows were posted.
+     * @param bool $more Whether "Add another URI" was pressed.
+     * @return int
+     */
+    private static function uriRows(int $uris, int $posted, bool $more): int
+    {
+        $rows = max(1, $uris) + 1;
+        if ($more) {
+            $rows = max($rows, $posted + 1);
+        }
+
+        return min(self::MAX_URI_ROWS, $rows);
+    }
+
+    /**
+     * Renders templates/OAuthClients/form.php, the form of a client registered by hand.
+     *
+     * @param string $title The page title and heading.
+     * @param array<string, mixed> $action The route the form posts to.
+     * @param string $submit The label of the button that saves.
+     * @param bool $chooseKind Whether the kind is a choice (the new client form) or shown as text (the edit form).
+     * @param array{name: string, kind: string, redirect_uris: list<string>, scopes_mode: string, scopes: list<string>, introspection: bool} $values The form.
+     * @param array<string, string> $errors Messages by field (see clientErrors()).
+     * @param int $rows How many redirect URI inputs to show.
+     * @return \Cake\Http\Response
+     */
+    private function renderClientForm(
+        string $title,
+        array $action,
+        string $submit,
+        bool $chooseKind,
+        array $values,
+        array $errors,
+        int $rows,
+    ): Response {
+        $this->set([
+            'formTitle' => $title,
+            'formAction' => $action,
+            'submitLabel' => $submit,
+            'chooseKind' => $chooseKind,
+            'values' => $values,
+            'errors' => $errors,
+            'uriRows' => $rows,
+            'canAddUri' => $rows < self::MAX_URI_ROWS,
+            'scopeChoices' => $this->scopeChoices(),
+        ]);
+
+        return $this->render('form');
+    }
+
+    /**
+     * The scopes of the configured resources, by name, with the first description given for each.
+     *
+     * @return array<string, string>
+     */
+    private function scopeChoices(): array
+    {
+        $choices = [];
+        foreach ($this->server()->config()->resources->all() as $resource) {
+            foreach ($resource->scopes as $name => $description) {
+                $choices[(string)$name] ??= $description;
+            }
+        }
+
+        return $choices;
     }
 
     /**

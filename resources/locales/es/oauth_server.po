@@ -175,3 +175,117 @@ msgstr "Siguiente"
 
 msgid "Page {0} of {1}"
 msgstr "Página {0} de {1}"
+
+msgid "New OAuth client"
+msgstr "Nuevo cliente OAuth"
+
+msgid "Create client"
+msgstr "Crear cliente"
+
+msgid "Choose the kind of application."
+msgstr "Elige el tipo de aplicación."
+
+msgid "Enter each redirect URI in a field of its own."
+msgstr "Escribe cada URI de redirección en su propio campo."
+
+msgid "Choose the scopes from the list."
+msgstr "Elige los permisos de la lista."
+
+msgid "Choose at least one scope, or allow any scope."
+msgstr "Elige al menos un permiso, o permite cualquiera."
+
+msgid "Web application with a server"
+msgstr "Aplicación web con servidor"
+
+msgid "Gets a secret, and signs people in with the authorization code and refresh token grants."
+msgstr "Recibe un secreto y actúa en nombre de las personas con los flujos de código de autorización y de token de actualización."
+
+msgid "Browser application"
+msgstr "Aplicación de navegador"
+
+msgid "A single-page application: no secret, it uses PKCE."
+msgstr "Una aplicación de una sola página: sin secreto, usa PKCE."
+
+msgid "Mobile or desktop application"
+msgstr "Aplicación móvil o de escritorio"
+
+msgid "No secret, it uses PKCE. Its redirect URIs may use loopback http addresses and private-use schemes."
+msgstr "Sin secreto, usa PKCE. Sus URI de redirección pueden usar direcciones http de loopback y esquemas de uso privado."
+
+msgid "Service without a user"
+msgstr "Servicio sin usuario"
+
+msgid "Gets a secret and uses the client credentials grant only, without redirect URIs. It also needs the OAuthServer.userProvider.forClient setting, described in docs/users.md of the plugin."
+msgstr "Recibe un secreto y solo usa el flujo de credenciales de cliente, sin URI de redirección. También necesita el ajuste OAuthServer.userProvider.forClient, descrito en docs/users.md del plugin."
+
+msgid "Kind of application"
+msgstr "Tipo de aplicación"
+
+msgid "Scopes"
+msgstr "Permisos (scopes)"
+
+msgid "Any scope"
+msgstr "Cualquier permiso"
+
+msgid "Only the scopes chosen here:"
+msgstr "Solo los permisos elegidos aquí:"
+
+msgid "May call the introspection endpoint"
+msgstr "Puede llamar al endpoint de introspección"
+
+msgid "Only for a web application with a server or a service without a user."
+msgstr "Solo para una aplicación web con servidor o un servicio sin usuario."
+
+msgid "Redirect URIs"
+msgstr "URI de redirección"
+
+msgid "Where people are sent back after they answer. Empty a field to remove its URI."
+msgstr "Adonde vuelven las personas después de responder. Vacía un campo para quitar su URI."
+
+msgid "A service without a user has none."
+msgstr "Un servicio sin usuario no tiene ninguna."
+
+msgid "Redirect URI {0}"
+msgstr "URI de redirección {0}"
+
+msgid "Add another URI"
+msgstr "Añadir otra URI"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Client credentials"
+msgstr "Credenciales del cliente"
+
+msgid "Issuer"
+msgstr "Emisor (issuer)"
+
+msgid "Authorization endpoint"
+msgstr "Endpoint de autorización"
+
+msgid "Token endpoint"
+msgstr "Endpoint de tokens"
+
+msgid "Server metadata"
+msgstr "Metadatos del servidor"
+
+msgid "These credentials were already shown, and a secret is shown only once."
+msgstr "Estas credenciales ya se mostraron, y un secreto solo se muestra una vez."
+
+msgid "Back to the clients"
+msgstr "Volver a los clientes"
+
+msgid "The client {0} is ready. Give these details to whoever sets up the application."
+msgstr "El cliente {0} está listo. Entrega estos datos a quien configure la aplicación."
+
+msgid "Copy the secret now: it will not be shown again."
+msgstr "Copia el secreto ahora: no se volverá a mostrar."
+
+msgid "A public client has no secret: it proves itself with PKCE."
+msgstr "Un cliente público no tiene secreto: se identifica con PKCE."
+
+msgid "Client secret"
+msgstr "Secreto del cliente"
+
+msgid "Open the client"
+msgstr "Abrir el cliente"

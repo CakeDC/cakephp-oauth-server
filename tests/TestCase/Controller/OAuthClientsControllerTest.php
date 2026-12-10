@@ -4,6 +4,8 @@ declare(strict_types=1);
 namespace CakeDC\OAuthServer\Test\TestCase\Controller;
 
 use Cake\Core\Configure;
+use Cake\Event\EventInterface;
+use Cake\Event\EventManager;
 use Cake\Http\ResponseFactory;
 use Cake\Http\ServerRequest;
 use Cake\Http\StreamFactory;
@@ -13,11 +15,17 @@ use Cake\Routing\Exception\MissingRouteException;
 use Cake\Routing\Router;
 use Cake\TestSuite\IntegrationTestTrait;
 use Cake\TestSuite\TestCase;
+use Cake\Utility\Hash;
+use Cake\View\View;
 use CakeDC\OAuth\Server\Client\ApplicationType;
 use CakeDC\OAuth\Server\Client\Client;
 use CakeDC\OAuth\Server\Client\ClientAuthMethod;
 use CakeDC\OAuth\Server\Client\ClientType;
+use CakeDC\OAuth\Server\Client\GrantType;
+use CakeDC\OAuth\Server\Event\ClientRegistered;
+use CakeDC\OAuth\Server\Exception\InvalidClientException;
 use CakeDC\OAuth\Server\Http\HttpResponder;
+use CakeDC\OAuthServer\Controller\OAuthClientsController;
 use CakeDC\OAuthServer\OAuthServer;
 use CakeDC\OAuthServer\OAuthServerPlugin;
 use CakeDC\OAuthServer\Storage\OrmStorage;
@@ -25,7 +33,11 @@ use CakeDC\OAuthServer\Test\Support\Fixtures;
 use CakeDC\OAuthServer\Test\Support\Routed;
 use CakeDC\OAuthServer\View\PageCsp;
 use DateTimeImmutable;
+use DOMDocument;
+use DOMElement;
+use DOMXPath;
 use PHPUnit\Framework\Attributes\DataProvider;
+use ReflectionMethod;
 use RuntimeException;
 
 /**
@@ -37,6 +49,11 @@ class OAuthClientsControllerTest extends TestCase
     use IntegrationTestTrait;
 
     private const CLIENT_ID = '0b5b2a3e-1f6d-4c1e-9a55-3f1f2a8d4c7e';
+
+    /**
+     * Where a new client's credentials wait for the credentials page.
+     */
+    private const CREDENTIALS_KEY = 'OAuthServer.admin.credentials';
 
     protected array $fixtures = Fixtures::ALL;
 
@@ -796,5 +813,745 @@ class OAuthClientsControllerTest extends TestCase
         $html = $this->listAs('?origin=bogus&status=bogus&q[]=x');
 
         $this->assertSame(['Live'], self::rowNames($html));
+    }
+
+    /**
+     * Posts the new client form as Ada, an administrator, with the CSRF token.
+     *
+     * @param array<string, mixed> $data The form.
+     * @return void
+     */
+    private function postNewClient(array $data): void
+    {
+        $this->enableAdminForAdministrators();
+        $this->signIn();
+        $this->enableCsrfToken();
+        $this->post('/oauth/admin/clients/new', $data);
+    }
+
+    /**
+     * What the last request left in the session.
+     *
+     * Read from `$_SESSION`, as Cake's session assertions do: the request closed its session, and reading that
+     * again on the command line would start it afresh, empty.
+     *
+     * @return array<mixed>
+     */
+    private static function sessionData(): array
+    {
+        return isset($_SESSION) && is_array($_SESSION) ? $_SESSION : [];
+    }
+
+    /**
+     * The next request carries the session as the last one left it, as the browser's session cookie would.
+     *
+     * @return void
+     */
+    private function keepSession(): void
+    {
+        $this->_session = self::sessionData();
+    }
+
+    /**
+     * The credentials the last request left in the session.
+     *
+     * @return array<string, mixed>
+     */
+    private function storedCredentials(): array
+    {
+        $credentials = Hash::get(self::sessionData(), self::CREDENTIALS_KEY);
+        $this->assertIsArray($credentials, 'No credentials in the session.');
+        $this->assertSame(['id', 'secret'], array_keys($credentials));
+
+        return $credentials;
+    }
+
+    /**
+     * The client whose credentials the last request left in the session, as stored.
+     *
+     * @return \CakeDC\OAuth\Server\Client\Client
+     */
+    private function createdClient(): Client
+    {
+        $id = $this->storedCredentials()['id'];
+        $this->assertIsString($id);
+        $client = (new OrmStorage())->findClientById($id);
+        $this->assertInstanceOf(Client::class, $client);
+
+        return $client;
+    }
+
+    /**
+     * Opens the credentials page with the session the last request left.
+     *
+     * @return string The page.
+     */
+    private function openCredentials(): string
+    {
+        $this->keepSession();
+        $this->get('/oauth/admin/clients/credentials');
+        $this->assertResponseOk();
+        $this->assertAdminHeaders('the credentials page');
+
+        return (string)$this->_response->getBody();
+    }
+
+    private function body(): string
+    {
+        return (string)$this->_response->getBody();
+    }
+
+    private static function xpath(string $html): DOMXPath
+    {
+        $document = new DOMDocument();
+        libxml_use_internal_errors(true);
+        $document->loadHTML('<?xml encoding="utf-8">' . $html);
+        libxml_clear_errors();
+
+        return new DOMXPath($document);
+    }
+
+    /**
+     * The elements $query finds in $html.
+     *
+     * @param string $html The page.
+     * @param string $query An XPath expression.
+     * @return list<\DOMElement>
+     */
+    private static function elements(string $html, string $query): array
+    {
+        $found = [];
+        foreach (self::xpath($html)->query($query) ?: [] as $node) {
+            if ($node instanceof DOMElement) {
+                $found[] = $node;
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * The values of the redirect URI inputs, in order.
+     *
+     * @param string $html The page.
+     * @return list<string>
+     */
+    private static function uriValues(string $html): array
+    {
+        return array_map(
+            fn(DOMElement $input): string => $input->getAttribute('value'),
+            self::elements($html, '//form//input[@name="redirect_uris[]"]'),
+        );
+    }
+
+    /**
+     * The value attributes of the inputs $query finds.
+     *
+     * @param string $html The page.
+     * @param string $query An XPath expression.
+     * @return list<string>
+     */
+    private static function valuesOf(string $html, string $query): array
+    {
+        return array_map(fn(DOMElement $input): string => $input->getAttribute('value'), self::elements($html, $query));
+    }
+
+    private function inputValue(string $html, string $id): string
+    {
+        $inputs = self::elements($html, '//input[@id="' . $id . '"]');
+        $this->assertCount(1, $inputs, 'No input #' . $id);
+
+        return $inputs[0]->getAttribute('value');
+    }
+
+    private function assertChecked(string $html, string $query, bool $checked = true): void
+    {
+        $inputs = self::elements($html, $query);
+        $this->assertCount(1, $inputs, $query);
+        $this->assertSame($checked, $inputs[0]->hasAttribute('checked'), $query);
+    }
+
+    /**
+     * The error message shown next to the element with the id $id, or null when it has none.
+     *
+     * The element points to its message with aria-describedby, and the message sits beside it, or inside it for a
+     * fieldset.
+     *
+     * @param string $html The page.
+     * @param string $id The id of an input or a fieldset.
+     * @return string|null
+     */
+    private function errorNextTo(string $html, string $id): ?string
+    {
+        $xpath = self::xpath($html);
+        $element = ($xpath->query('//*[@id="' . $id . '"]') ?: null)?->item(0);
+        $this->assertInstanceOf(DOMElement::class, $element, 'No element #' . $id);
+        $describedBy = $element->getAttribute('aria-describedby');
+        if ($describedBy === '') {
+            return null;
+        }
+        $error = ($xpath->query('//*[@id="' . $describedBy . '"]') ?: null)?->item(0);
+        $this->assertInstanceOf(DOMElement::class, $error, 'No message #' . $describedBy);
+        $this->assertTrue(
+            $error->parentNode === $element || $error->parentNode === $element->parentNode,
+            'The message of #' . $id . ' is next to it.',
+        );
+
+        return trim((string)preg_replace('/\s+/u', ' ', $error->textContent));
+    }
+
+    public function testTheNewClientFormOffersEveryKindAndField(): void
+    {
+        $this->enableAdminForAdministrators();
+        $this->signIn();
+
+        $this->get('/oauth/admin/clients/new');
+
+        $this->assertResponseOk();
+        $this->assertAdminHeaders('the new client form');
+        $html = $this->body();
+        $this->assertResponseContains('<title>New OAuth client</title>');
+        $forms = self::elements($html, '//form[@method="post"]');
+        $this->assertCount(1, $forms);
+        $this->assertSame('/oauth/admin/clients/new', $forms[0]->getAttribute('action'));
+        $this->assertCount(1, self::elements($html, '//form//input[@type="hidden" and @name="_csrfToken"]'));
+        $this->assertSame('', $this->inputValue($html, 'oauth-name'));
+        $this->assertSame(['web', 'browser', 'native', 'service'], self::valuesOf($html, '//input[@name="kind"]'));
+        $this->assertChecked($html, '//input[@name="kind" and @value="web"]');
+        // One URI row and a spare one.
+        $this->assertSame(['', ''], self::uriValues($html));
+        $this->assertCount(1, self::elements($html, '//form//button[@name="more"]'));
+        $this->assertChecked($html, '//input[@name="scopes_mode" and @value="any"]');
+        $this->assertSame(
+            ['content:read', 'content:write', 'content:publish', 'api'],
+            self::valuesOf($html, '//input[@name="scopes[]"]'),
+        );
+        $this->assertStringContainsString('Read your posts', $html);
+        $this->assertChecked($html, '//input[@id="oauth-introspection"]', false);
+        // A service needs a service identity.
+        $this->assertStringContainsString('OAuthServer.userProvider.forClient', $html);
+        $this->assertStringContainsString('docs/users.md', $html);
+        $this->assertCount(0, self::elements($html, '//*[contains(@class, "oauth-field-error")]'));
+        $this->assertStringNotContainsString('<script', $html);
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>, array<string, mixed>}>
+     */
+    public static function kinds(): array
+    {
+        $signIn = [GrantType::AUTHORIZATION_CODE, GrantType::REFRESH_TOKEN];
+
+        return [
+            'a web application with a server' => [
+                [
+                    'kind' => 'web',
+                    'redirect_uris' => ['https://app.example/cb', ''],
+                    'scopes_mode' => 'some',
+                    'scopes' => ['content:read', 'api'],
+                    'introspection' => '1',
+                ],
+                [
+                    'authMethod' => ClientAuthMethod::SecretBasic,
+                    'grantTypes' => $signIn,
+                    'applicationType' => ApplicationType::Web,
+                    'redirectUris' => ['https://app.example/cb'],
+                    'scopes' => ['content:read', 'api'],
+                    'allowIntrospection' => true,
+                ],
+            ],
+            'a browser application' => [
+                [
+                    'kind' => 'browser',
+                    'redirect_uris' => ['', 'https://spa.example/cb'],
+                    'scopes_mode' => 'any',
+                    'scopes' => ['api'],
+                    // Not for a public client: ignored.
+                    'introspection' => '1',
+                ],
+                [
+                    'authMethod' => ClientAuthMethod::None,
+                    'grantTypes' => $signIn,
+                    'applicationType' => ApplicationType::Web,
+                    'redirectUris' => ['https://spa.example/cb'],
+                    'scopes' => null,
+                    'allowIntrospection' => false,
+                ],
+            ],
+            'a mobile or desktop application' => [
+                [
+                    'kind' => 'native',
+                    'redirect_uris' => ['http://127.0.0.1:8123/callback', ' com.example.app:/oauth ', ''],
+                ],
+                [
+                    'authMethod' => ClientAuthMethod::None,
+                    'grantTypes' => $signIn,
+                    'applicationType' => ApplicationType::Native,
+                    'redirectUris' => ['http://127.0.0.1:8123/callback', 'com.example.app:/oauth'],
+                    'scopes' => null,
+                    'allowIntrospection' => false,
+                ],
+            ],
+            'a service without a user' => [
+                [
+                    'kind' => 'service',
+                    // A service has no redirect URIs: ignored.
+                    'redirect_uris' => ['https://ignored.example/cb'],
+                    'introspection' => '1',
+                ],
+                [
+                    'authMethod' => ClientAuthMethod::SecretBasic,
+                    'grantTypes' => [GrantType::CLIENT_CREDENTIALS],
+                    'applicationType' => ApplicationType::Web,
+                    'redirectUris' => [],
+                    'scopes' => null,
+                    'allowIntrospection' => true,
+                ],
+            ],
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $form What is posted besides the name.
+     * @param array<string, mixed> $expected The stored client.
+     * @return void
+     */
+    #[DataProvider('kinds')]
+    public function testCreatesEachKindOfClient(array $form, array $expected): void
+    {
+        $before = $this->clientCount();
+
+        $this->postNewClient(['name' => 'Reports'] + $form);
+
+        $this->assertResponseCode(303);
+        $this->assertSame($before + 1, $this->clientCount());
+        $client = $this->createdClient();
+        $this->assertSame('Reports', $client->name);
+        $this->assertSame(ClientType::Registered, $client->type);
+        $this->assertSame($expected, [
+            'authMethod' => $client->authMethod,
+            'grantTypes' => $client->grantTypes,
+            'applicationType' => $client->applicationType,
+            'redirectUris' => $client->redirectUris,
+            'scopes' => $client->scopes,
+            'allowIntrospection' => $client->allowIntrospection,
+        ]);
+        $secret = $this->storedCredentials()['secret'];
+        if ($client->authMethod === ClientAuthMethod::None) {
+            $this->assertNull($secret);
+        } else {
+            $this->assertIsString($secret);
+            $this->assertNotSame('', $secret);
+        }
+    }
+
+    public function testFieldErrorsShowNextToTheirField(): void
+    {
+        $before = $this->clientCount();
+
+        // A bad second URI: the core's message next to that input, and everything typed is kept.
+        $this->postNewClient([
+            'name' => 'Reports',
+            'kind' => 'web',
+            'redirect_uris' => ['https://good.example/cb', 'http://bad.example/cb', ''],
+            'scopes_mode' => 'some',
+            'scopes' => ['api'],
+            'introspection' => '1',
+        ]);
+
+        $this->assertResponseOk();
+        $this->assertAdminHeaders('a field error');
+        $html = $this->body();
+        $this->assertSame(['https://good.example/cb', 'http://bad.example/cb', ''], self::uriValues($html));
+        $this->assertNull($this->errorNextTo($html, 'oauth-redirect-uri-0'));
+        $this->assertSame(
+            'The redirect URI "http://bad.example/cb" http is only allowed for loopback addresses '
+            . '(127.0.0.1, [::1], localhost).',
+            $this->errorNextTo($html, 'oauth-redirect-uri-1'),
+        );
+        $this->assertNull($this->errorNextTo($html, 'oauth-name'));
+        $this->assertNull($this->errorNextTo($html, 'oauth-redirect-uris'));
+        $this->assertSame('Reports', $this->inputValue($html, 'oauth-name'));
+        $this->assertChecked($html, '//input[@name="kind" and @value="web"]');
+        $this->assertChecked($html, '//input[@name="scopes_mode" and @value="some"]');
+        $this->assertChecked($html, '//input[@name="scopes[]" and @value="api"]');
+        $this->assertChecked($html, '//input[@name="scopes[]" and @value="content:read"]', false);
+        $this->assertChecked($html, '//input[@id="oauth-introspection"]');
+
+        // A name too long: the core's message next to the name.
+        $this->postNewClient([
+            'name' => str_repeat('n', 256),
+            'kind' => 'web',
+            'redirect_uris' => ['https://good.example/cb'],
+        ]);
+
+        $this->assertResponseOk();
+        $html = $this->body();
+        $this->assertSame(
+            'The name must have 1 to 255 visible characters, without control or invisible characters.',
+            $this->errorNextTo($html, 'oauth-name'),
+        );
+        $this->assertSame(str_repeat('n', 256), $this->inputValue($html, 'oauth-name'));
+        $this->assertSame(['https://good.example/cb', ''], self::uriValues($html));
+        $this->assertNull($this->errorNextTo($html, 'oauth-redirect-uri-0'));
+
+        $this->assertSame($before, $this->clientCount());
+        $this->assertNull(Hash::get(self::sessionData(), self::CREDENTIALS_KEY));
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>, string, string}>
+     */
+    public static function wrongForms(): array
+    {
+        $uris = ['redirect_uris' => ['https://app.example/cb']];
+        $kind = 'Choose the kind of application.';
+        $list = 'Enter each redirect URI in a field of its own.';
+
+        return [
+            'an unknown kind' => [['kind' => 'spaceship'] + $uris, 'oauth-kind', $kind],
+            'no kind' => [$uris, 'oauth-kind', $kind],
+            'a kind that is a list' => [['kind' => ['web']] + $uris, 'oauth-kind', $kind],
+            'redirect URIs as a string' => [
+                ['kind' => 'web', 'redirect_uris' => 'https://app.example/cb'],
+                'oauth-redirect-uris',
+                $list,
+            ],
+            'nested redirect URIs' => [
+                ['kind' => 'web', 'redirect_uris' => [['https://app.example/cb']]],
+                'oauth-redirect-uris',
+                $list,
+            ],
+            'no redirect URI for a web application' => [
+                ['kind' => 'web', 'redirect_uris' => ['', ' ']],
+                'oauth-redirect-uris',
+                'The authorization code grant needs at least one redirect URI.',
+            ],
+            'scopes as a string' => [
+                ['kind' => 'web', 'scopes_mode' => 'some', 'scopes' => 'api'] + $uris,
+                'oauth-scopes',
+                'Choose the scopes from the list.',
+            ],
+            'only some scopes, and none chosen' => [
+                ['kind' => 'web', 'scopes_mode' => 'some'] + $uris,
+                'oauth-scopes',
+                'Choose at least one scope, or allow any scope.',
+            ],
+            'a scope that does not exist' => [
+                ['kind' => 'web', 'scopes_mode' => 'some', 'scopes' => ['api', 'nope']] + $uris,
+                'oauth-scopes',
+                'The scope "nope" does not exist.',
+            ],
+            'a name that is a list' => [
+                ['name' => ['Reports'], 'kind' => 'web'] + $uris,
+                'oauth-name',
+                'The name must have 1 to 255 visible characters, without control or invisible characters.',
+            ],
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $form What is posted (a name is added when there is none).
+     * @param string $id The input or fieldset the error belongs to.
+     * @param string $message The error.
+     * @return void
+     */
+    #[DataProvider('wrongForms')]
+    public function testEveryWrongFieldIsAnErrorNextToItNeverA500(array $form, string $id, string $message): void
+    {
+        $before = $this->clientCount();
+
+        $this->postNewClient($form + ['name' => 'Reports']);
+
+        $this->assertResponseOk();
+        $this->assertAdminHeaders($id);
+        $this->assertSame($message, $this->errorNextTo($this->body(), $id));
+        $this->assertSame($before, $this->clientCount());
+    }
+
+    public function testAddAnotherUriAddsARowWithoutSaving(): void
+    {
+        $before = $this->clientCount();
+
+        $this->postNewClient([
+            'name' => 'Draft',
+            'kind' => 'native',
+            'redirect_uris' => ['http://127.0.0.1/cb', ''],
+            'more' => '1',
+        ]);
+
+        $this->assertResponseOk();
+        $html = $this->body();
+        $this->assertSame(['http://127.0.0.1/cb', '', ''], self::uriValues($html));
+        $this->assertSame('Draft', $this->inputValue($html, 'oauth-name'));
+        $this->assertChecked($html, '//input[@name="kind" and @value="native"]');
+        $this->assertCount(0, self::elements($html, '//*[contains(@class, "oauth-field-error")]'));
+        $this->assertCount(1, self::elements($html, '//form//button[@name="more"]'));
+
+        // Pressed again before typing: one more row each time.
+        $this->postNewClient([
+            'name' => 'Draft',
+            'kind' => 'native',
+            'redirect_uris' => ['http://127.0.0.1/cb', '', ''],
+            'more' => '1',
+        ]);
+        $this->assertSame(['http://127.0.0.1/cb', '', '', ''], self::uriValues($this->body()));
+
+        // Ten rows at most, and then the button is gone. An invalid URI is not checked yet.
+        $this->postNewClient([
+            'name' => '',
+            'kind' => 'native',
+            'redirect_uris' => array_merge(['not a uri'], array_fill(0, 9, '')),
+            'more' => '1',
+        ]);
+        $html = $this->body();
+        $this->assertSame(array_merge(['not a uri'], array_fill(0, 9, '')), self::uriValues($html));
+        $this->assertCount(0, self::elements($html, '//form//button[@name="more"]'));
+        $this->assertCount(0, self::elements($html, '//*[contains(@class, "oauth-field-error")]'));
+
+        $this->assertSame($before, $this->clientCount());
+        $this->assertNull(Hash::get(self::sessionData(), self::CREDENTIALS_KEY));
+    }
+
+    public function testElevenUrisAreRefused(): void
+    {
+        $before = $this->clientCount();
+        $uris = array_map(fn(int $n): string => 'https://app' . $n . '.example/cb', range(1, 11));
+
+        $this->postNewClient(['name' => 'Many', 'kind' => 'web', 'redirect_uris' => $uris]);
+
+        $this->assertResponseOk();
+        $html = $this->body();
+        $this->assertSame('Register at most 10 redirect URIs.', $this->errorNextTo($html, 'oauth-redirect-uris'));
+        $this->assertSame(array_slice($uris, 0, 10), self::uriValues($html));
+        $this->assertCount(0, self::elements($html, '//form//button[@name="more"]'));
+        $this->assertSame($before, $this->clientCount());
+
+        // Ten are fine.
+        $this->postNewClient(['name' => 'Many', 'kind' => 'web', 'redirect_uris' => array_slice($uris, 0, 10)]);
+        $this->assertResponseCode(303);
+        $this->assertSame(array_slice($uris, 0, 10), $this->createdClient()->redirectUris);
+    }
+
+    public function testAUnicodeNameIsKept(): void
+    {
+        $name = 'Café Ünïcödé 日本語 🚀';
+
+        $this->postNewClient(['name' => $name, 'kind' => 'browser', 'redirect_uris' => ['https://spa.example/cb']]);
+
+        $this->assertResponseCode(303);
+        $this->assertSame($name, $this->createdClient()->name);
+        $this->assertStringContainsString($name, $this->openCredentials());
+
+        // Typed back unchanged after an error.
+        $this->postNewClient(['name' => $name, 'kind' => 'browser', 'redirect_uris' => ['http://spa.example/cb']]);
+        $this->assertResponseOk();
+        $this->assertSame($name, $this->inputValue($this->body(), 'oauth-name'));
+    }
+
+    public function testTheSecretIsShownOnceAfterARedirect(): void
+    {
+        $this->postNewClient(['name' => 'Reports', 'kind' => 'web', 'redirect_uris' => ['https://app.example/cb']]);
+
+        $this->assertResponseCode(303);
+        $this->assertRedirect(['_name' => 'oauth.admin.clients.credentials']);
+        $this->assertAdminHeaders('303 after creating');
+        $secret = $this->storedCredentials()['secret'];
+        $this->assertIsString($secret);
+        $client = $this->createdClient();
+        $this->assertStringNotContainsString($secret, $this->body());
+
+        $html = $this->openCredentials();
+        $this->assertStringContainsString($client->clientId, $html);
+        $this->assertStringContainsString($secret, $html);
+        $this->assertStringContainsString('Copy the secret now: it will not be shown again.', $html);
+        $urls = [
+            'http://localhost',
+            'http://localhost/oauth/authorize',
+            'http://localhost/oauth/token',
+            'http://localhost/.well-known/oauth-authorization-server',
+        ];
+        foreach ($urls as $url) {
+            $this->assertStringContainsString('>' . $url . '<', $html);
+        }
+        $this->assertNull(Hash::get(self::sessionData(), self::CREDENTIALS_KEY), 'The page read the key once.');
+
+        // Reloaded, or opened in a second tab: no secret, and a way back to the list.
+        $html = $this->openCredentials();
+        $this->assertStringNotContainsString($secret, $html);
+        $this->assertStringNotContainsString($client->clientId, $html);
+        $this->assertStringContainsString('These credentials were already shown', $html);
+        $this->assertStringContainsString('href="/oauth/admin/clients"', $html);
+    }
+
+    public function testAHeadRequestDoesNotUseUpTheSecret(): void
+    {
+        $this->postNewClient(['name' => 'Reports', 'kind' => 'web', 'redirect_uris' => ['https://app.example/cb']]);
+        $secret = $this->storedCredentials()['secret'];
+        $this->assertIsString($secret);
+
+        // A HEAD shows nothing to anybody, so it must not take the only view of the secret.
+        $this->keepSession();
+        $this->head('/oauth/admin/clients/credentials');
+        $this->assertResponseOk();
+        $this->assertSame($secret, $this->storedCredentials()['secret']);
+
+        $this->assertStringContainsString($secret, $this->openCredentials());
+    }
+
+    public function testTheSecretIsNeverLoggedOrFlashed(): void
+    {
+        // Every log message, whatever its scope.
+        Log::setConfig('all_capture', ['className' => ArrayLog::class, 'scopes' => []]);
+        try {
+            $this->postNewClient(['name' => 'Nightly sync', 'kind' => 'service']);
+            $this->assertResponseCode(303);
+            $secret = $this->storedCredentials()['secret'];
+            $this->assertIsString($secret);
+            // Only the credentials key holds it.
+            $session = self::sessionData();
+            unset($session['OAuthServer']['admin']['credentials']);
+            $this->assertStringNotContainsString($secret, serialize($session));
+
+            $this->assertStringContainsString($secret, $this->openCredentials());
+            $this->openCredentials();
+
+            $all = Log::engine('all_capture');
+            $this->assertInstanceOf(ArrayLog::class, $all);
+            $this->assertNotSame([], $all->read(), 'The creation was logged.');
+            $this->assertStringNotContainsString($secret, implode("\n", $all->read()));
+            $this->assertStringNotContainsString($secret, $this->logged());
+            $this->assertArrayNotHasKey('Flash', self::sessionData());
+            $this->assertStringNotContainsString($secret, serialize(self::sessionData()));
+        } finally {
+            Log::drop('all_capture');
+        }
+    }
+
+    public function testAPublicClientHasNoSecretOnTheCredentialsPage(): void
+    {
+        $this->postNewClient(['name' => 'Spa', 'kind' => 'browser', 'redirect_uris' => ['https://spa.example/cb']]);
+
+        $this->assertResponseCode(303);
+        $this->assertNull($this->storedCredentials()['secret']);
+        $client = $this->createdClient();
+        $html = $this->openCredentials();
+        $this->assertStringContainsString($client->clientId, $html);
+        $this->assertStringNotContainsString('Client secret', $html);
+        $this->assertStringNotContainsString('will not be shown again', $html);
+        $this->assertStringContainsString('A public client has no secret', $html);
+        $this->assertStringContainsString('>http://localhost/oauth/token<', $html);
+    }
+
+    public function testCreatingLogsAndEvents(): void
+    {
+        $events = [];
+        EventManager::instance()->on(
+            'OAuthServer.clientRegistered',
+            function (EventInterface $event) use (&$events): void {
+                $events[] = $event;
+            },
+        );
+
+        $this->postNewClient(['name' => 'Reports', 'kind' => 'web', 'redirect_uris' => ['https://app.example/cb']]);
+
+        $this->assertResponseCode(303);
+        $client = $this->createdClient();
+        $secret = $this->storedCredentials()['secret'];
+        $this->assertIsString($secret);
+        $this->assertCount(1, $events);
+        $registered = $events[0]->getData('event');
+        $this->assertInstanceOf(ClientRegistered::class, $registered);
+        $this->assertSame($client->id, $registered->client->id);
+        $this->assertStringNotContainsString($secret, print_r($events[0]->getData(), true));
+        // Ada's subject is her id.
+        $this->assertStringContainsString(
+            'The administrator 1 created the OAuth client ' . $client->clientId,
+            $this->logged(),
+        );
+        $this->assertStringNotContainsString($secret, $this->logged());
+    }
+
+    public function testTheFormCanLeaveOutTheKindAndShowsOtherErrorsAtTheTop(): void
+    {
+        $this->enableAdminForAdministrators();
+        Router::reload();
+        (new OAuthServerPlugin())->routes(Router::createRouteBuilder('/'));
+        $editUrl = '/oauth/admin/clients/' . self::CLIENT_ID . '/edit';
+        $render = function (string $kind, array $errors) use ($editUrl): string {
+            $view = new View(new ServerRequest(['url' => $editUrl]));
+            $view->setPlugin('CakeDC/OAuthServer');
+            $view->setTemplatePath('OAuthClients');
+            $view->set([
+                'formTitle' => 'Edit Reports',
+                'formAction' => ['_name' => 'oauth.admin.clients.edit', 'id' => self::CLIENT_ID],
+                'submitLabel' => 'Save changes',
+                'chooseKind' => false,
+                'values' => [
+                    'name' => 'Reports',
+                    'kind' => $kind,
+                    'redirect_uris' => ['https://app.example/cb'],
+                    'scopes_mode' => 'any',
+                    'scopes' => [],
+                    'introspection' => false,
+                ],
+                'errors' => $errors,
+                'uriRows' => 2,
+                'canAddUri' => true,
+                'scopeChoices' => ['api' => 'Use the API'],
+            ]);
+
+            return $view->render('form', false);
+        };
+
+        // The kind as text, not a choice; a public kind offers no introspection.
+        $html = $render('browser', ['form' => 'Something without a field went wrong.']);
+        $this->assertCount(0, self::elements($html, '//input[@name="kind"]'));
+        $this->assertStringContainsString('Browser application', $html);
+        $this->assertCount(0, self::elements($html, '//input[@name="introspection"]'));
+        $this->assertSame(['https://app.example/cb', ''], self::uriValues($html));
+        $this->assertSame($editUrl, self::elements($html, '//form')[0]->getAttribute('action'));
+        $this->assertSame(['Save changes'], array_map(
+            fn(DOMElement $button): string => trim($button->textContent),
+            self::elements($html, '//form//button[not(@name)]'),
+        ));
+        // An error without a field of its own leads the form.
+        $top = self::elements($html, '//form//*[@id="oauth-form-error"]');
+        $this->assertCount(1, $top);
+        $this->assertSame('Something without a field went wrong.', trim($top[0]->textContent));
+        $this->assertCount(1, self::elements($html, '//*[@id="oauth-form-error"]/following::input[@id="oauth-name"]'));
+
+        // A service: no redirect URIs, introspection offered.
+        $html = $render('service', []);
+        $this->assertSame([], self::uriValues($html));
+        $this->assertCount(0, self::elements($html, '//form//button[@name="more"]'));
+        $this->assertCount(1, self::elements($html, '//input[@name="introspection"]'));
+        $this->assertStringContainsString('Service without a user', $html);
+        $this->assertCount(0, self::elements($html, '//*[@id="oauth-form-error"]'));
+
+        // Where the core's refusals go: grant types have no input on the form, so the top.
+        $errors = new ReflectionMethod(OAuthClientsController::class, 'clientErrors');
+        $refusal = fn(string $field, ?string $uri = null): InvalidClientException => new InvalidClientException(
+            'Refused.',
+            $field,
+            $uri,
+        );
+        $uris = ['https://a.example/cb', 'https://b.example/cb'];
+        $this->assertSame(
+            ['form' => 'Refused.'],
+            $errors->invoke(null, $refusal(InvalidClientException::FIELD_GRANT_TYPES), $uris),
+        );
+        $this->assertSame(
+            ['redirect_uris.1' => 'Refused.'],
+            $errors->invoke(null, $refusal(InvalidClientException::FIELD_REDIRECT_URIS, $uris[1]), $uris),
+        );
+        $this->assertSame(
+            ['redirect_uris' => 'Refused.'],
+            $errors->invoke(null, $refusal(InvalidClientException::FIELD_REDIRECT_URIS), $uris),
+        );
+        $this->assertSame(
+            ['introspection' => 'Refused.'],
+            $errors->invoke(null, $refusal(InvalidClientException::FIELD_INTROSPECTION), $uris),
+        );
     }
 }

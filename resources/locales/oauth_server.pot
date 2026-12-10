@@ -173,3 +173,117 @@ msgstr ""
 
 msgid "Page {0} of {1}"
 msgstr ""
+
+msgid "New OAuth client"
+msgstr ""
+
+msgid "Create client"
+msgstr ""
+
+msgid "Choose the kind of application."
+msgstr ""
+
+msgid "Enter each redirect URI in a field of its own."
+msgstr ""
+
+msgid "Choose the scopes from the list."
+msgstr ""
+
+msgid "Choose at least one scope, or allow any scope."
+msgstr ""
+
+msgid "Web application with a server"
+msgstr ""
+
+msgid "Gets a secret, and signs people in with the authorization code and refresh token grants."
+msgstr ""
+
+msgid "Browser application"
+msgstr ""
+
+msgid "A single-page application: no secret, it uses PKCE."
+msgstr ""
+
+msgid "Mobile or desktop application"
+msgstr ""
+
+msgid "No secret, it uses PKCE. Its redirect URIs may use loopback http addresses and private-use schemes."
+msgstr ""
+
+msgid "Service without a user"
+msgstr ""
+
+msgid "Gets a secret and uses the client credentials grant only, without redirect URIs. It also needs the OAuthServer.userProvider.forClient setting, described in docs/users.md of the plugin."
+msgstr ""
+
+msgid "Kind of application"
+msgstr ""
+
+msgid "Scopes"
+msgstr ""
+
+msgid "Any scope"
+msgstr ""
+
+msgid "Only the scopes chosen here:"
+msgstr ""
+
+msgid "May call the introspection endpoint"
+msgstr ""
+
+msgid "Only for a web application with a server or a service without a user."
+msgstr ""
+
+msgid "Redirect URIs"
+msgstr ""
+
+msgid "Where people are sent back after they answer. Empty a field to remove its URI."
+msgstr ""
+
+msgid "A service without a user has none."
+msgstr ""
+
+msgid "Redirect URI {0}"
+msgstr ""
+
+msgid "Add another URI"
+msgstr ""
+
+msgid "Cancel"
+msgstr ""
+
+msgid "Client credentials"
+msgstr ""
+
+msgid "Issuer"
+msgstr ""
+
+msgid "Authorization endpoint"
+msgstr ""
+
+msgid "Token endpoint"
+msgstr ""
+
+msgid "Server metadata"
+msgstr ""
+
+msgid "These credentials were already shown, and a secret is shown only once."
+msgstr ""
+
+msgid "Back to the clients"
+msgstr ""
+
+msgid "The client {0} is ready. Give these details to whoever sets up the application."
+msgstr ""
+
+msgid "Copy the secret now: it will not be shown again."
+msgstr ""
+
+msgid "A public client has no secret: it proves itself with PKCE."
+msgstr ""
+
+msgid "Client secret"
+msgstr ""
+
+msgid "Open the client"
+msgstr ""
