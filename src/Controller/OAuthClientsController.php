@@ -11,8 +11,6 @@ use Cake\Http\Exception\ForbiddenException;
 use Cake\Http\Exception\HttpException;
 use Cake\Http\Exception\NotFoundException;
 use Cake\Http\Response;
-use Cake\Http\ResponseFactory;
-use Cake\Http\StreamFactory;
 use Cake\ORM\Locator\LocatorAwareTrait;
 use Cake\ORM\Table;
 use CakeDC\OAuth\Server\AuthorizationServer;
@@ -32,6 +30,8 @@ use CakeDC\OAuthServer\Log\CakeLogger;
 use CakeDC\OAuthServer\Server\ServerFactory;
 use CakeDC\OAuthServer\Storage\OrmStorage;
 use CakeDC\OAuthServer\View\PageCsp;
+use Laminas\Diactoros\ResponseFactory;
+use Laminas\Diactoros\StreamFactory;
 use LogicException;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -263,7 +263,7 @@ class OAuthClientsController extends Controller
         $pages = max(1, (int)ceil($count / self::PAGE_SIZE));
         $page = min($pages, max(1, (int)filter_var($this->request->getQuery('page'), FILTER_VALIDATE_INT)));
         $ids = $query
-            ->orderBy(['created' => 'DESC', 'id' => 'ASC'])
+            ->order(['created' => 'DESC', 'id' => 'ASC'])
             ->limit(self::PAGE_SIZE)
             ->offset(($page - 1) * self::PAGE_SIZE)
             ->all()
