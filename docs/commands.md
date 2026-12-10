@@ -112,10 +112,21 @@ scopes: (any)
 introspection: no
 ```
 
-Without any option it prints `Nothing changed: pass at least one option to edit the client.` and exits with code 0.
-An unknown id, a client that cannot be edited (self-registered, metadata document or revoked), a combination of
-options that contradict each other or a value the core refuses (the message names the redirect URI) prints the
-error, exits with a non-zero code and changes nothing.
+For a client that exists, without any option it prints `Nothing changed: pass at least one option to edit the
+client.` and exits with code 0. An unknown id (with or without options), a client that cannot be edited
+(self-registered, metadata document or revoked), a combination of options that contradict each other or a value
+the core refuses (the message names the redirect URI) prints the error, exits with a non-zero code and changes
+nothing.
+
+A client without the authorization code grant, such as a service with client credentials only, has no use for
+redirect URIs. `--redirect-uri`, `--add-redirect-uri` and `--remove-redirect-uri` are refused for it, and the URIs
+it already has stay as they are. The [admin pages](admin.md) do the same: their edit form has no URI inputs for
+such a client, and a save keeps the stored ones.
+
+A scope the client has stored but that is no longer configured is handled differently here and on the admin pages.
+The edit form lists it and removes it on save. This command sends the stored scopes back to the core, which refuses
+them, so every edit of that client fails with `The scope "X" does not exist.`, even one that only passes `--name`,
+until you also pass `--scope` with the scopes to keep, or `--any-scope`.
 
 ## oauth client secret
 
@@ -225,13 +236,13 @@ when any check fails, so it is suitable for a deployment pipeline.
 [PASS] Users integration: cakedc/users is not loaded
 [PASS] Login URL: /users/login
 [PASS] Routes: /oauth/token reaches the plugin
+[PASS] Admin pages: disabled
 [PASS] Middleware: RoutingMiddleware runs before the CSRF and authentication middleware
 [PASS] CSRF: the token, register, revoke and introspect endpoints are skipped
 [PASS] Authenticators: Token comes before Session, Form
 [PASS] RBAC: cakedc/users is not loaded
 [PASS] Rate limiting: cache "default"
 [PASS] Client metadata documents: enabled
-[PASS] Admin pages: disabled
 [PASS] Logging: the "oauth" log engine is configured
 ```
 
@@ -245,13 +256,13 @@ when any check fails, so it is suitable for a deployment pipeline.
 | Users integration | Only with `CakeDC/Users`: `OAuthServer.users` is invalid, or the integration's resource is at the host root without paths in `OAuthServer.tokenPaths` (fail: the authenticator refuses every token); otherwise prints what the integration's Token authenticator validates and where. Warns when the one-time login authenticator (`Auth.Authenticators.OneTimeToken`) is not the plugin's guarded one, so it would read the `token` sent to the revoke and introspect endpoints ([cakedc-users](cakedc-users.md#one-time-login-links)) |
 | Login URL | Prints the resolved login URL; fails when it cannot be built. Warns when a local string URL matches no route or controller (another site's URL is not checked) |
 | Routes | `<prefix>/token` does not reach the plugin's controller: no route, or a route of your application connected before the plugin's takes it (fail) |
+| Admin pages | `OAuthServer.admin.enabled` is `true` without `OAuthServer.admin.canManage` (fail: nobody could use the pages). Prints `disabled`, or the path the pages are under |
 | Middleware | Your middleware queue, plus what your plugins add, has `CsrfProtectionMiddleware` (or the session one) or `AuthenticationMiddleware` before `RoutingMiddleware`: there is no matched route yet, so no request on a resource's routes is skipped by `csrfSkip()` and the Token authenticator refuses every token. Fails when a Token authenticator of this plugin is loaded (its tokens cannot work, or every POST with one gets 403), warns otherwise. Also warns when there is no `RoutingMiddleware` |
 | CSRF | The `CsrfProtectionMiddleware` or `SessionCsrfProtectionMiddleware` of your application does not skip the token endpoint (fail), or also skips a session route: it probes `<prefix>/authorize`, `<prefix>/connections`, `/` and your login (fail; a callback like `fn () => true`). Warns when there is no CSRF middleware in the queue (the consent and connections pages rely on it) or when it cannot inspect the middleware |
 | Authenticators | Builds your authentication service with probe requests at your bearer paths. Fails when a session, cookie (remember-me) or form authenticator comes before the Token authenticator: `OAuthServer::csrfSkip()` skips CSRF for a request with a bearer token of this server without looking it up, and only the Token authenticator first keeps a session cookie sent with a made up token from being used. Also fails when the service cannot be built, or when a Token authenticator would refuse every token: an undeclared `resource`, a resource at the host root without token paths, an invalid `OAuthServer.tokenPaths`, or the `paths` or `header` option that 1.0.0 removed. Warns when there is no Token authenticator (ignore that when your resources live in another application). With cakedc/users it reads `Auth.Authenticators` |
 | RBAC | Only with `CakeDC/Users`: RBAC denies the OAuth endpoints (fail). See [cakedc-users](cakedc-users.md#what-oauth-check-says) |
 | Rate limiting | `rateLimit.cache` is `null` (warn: the token endpoints are not throttled), the named cache configuration does not exist (fail), or it uses the `Array` or `Null` engine, which keeps nothing from one request to the next (warn: nothing is throttled) |
 | Client metadata documents | Metadata documents are enabled but `ext-curl` is missing (fail), or `rateLimit.cache` is `null` or an `Array` or `Null` engine, so there is no fetch budget and no negative cache (warn) |
-| Admin pages | `OAuthServer.admin.enabled` is `true` without `OAuthServer.admin.canManage` (fail: nobody could use the pages). Prints `disabled`, or the path the pages are under |
 | Logging | No log engine receives the `oauth` scope (warn) |
 
 No configuration breaks `bin/cake`: with an invalid one the routes are still connected (see

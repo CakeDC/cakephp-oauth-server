@@ -20,6 +20,8 @@ use Cake\TestSuite\TestCase;
 use Cake\Utility\Security;
 use CakeDC\OAuth\Server\Client\ApplicationType;
 use CakeDC\OAuth\Server\Client\Client;
+use CakeDC\OAuth\Server\Client\ClientAuthMethod;
+use CakeDC\OAuth\Server\Client\ClientType;
 use CakeDC\OAuth\Server\Client\GrantType;
 use CakeDC\OAuth\Server\Grant\AuthorizationCode;
 use CakeDC\OAuth\Server\Grant\Consent;
@@ -30,6 +32,7 @@ use CakeDC\OAuthServer\Command\OAuthCheckCommand;
 use CakeDC\OAuthServer\OAuthServer;
 use CakeDC\OAuthServer\Test\Support\Fixtures;
 use CakeDC\OAuthServer\Test\Support\TableNames;
+use DateTimeImmutable;
 
 class CommandsTest extends TestCase
 {
@@ -107,6 +110,61 @@ class CommandsTest extends TestCase
         $this->assertExitSuccess();
         $this->assertOutputContains('Nothing changed');
         $this->assertEquals($client->name, $this->stored($client)->name);
+    }
+
+    public function testEditFailsForAnUnknownIdEvenWithoutOptions(): void
+    {
+        $this->exec('oauth client edit nope');
+
+        $this->assertExitError();
+        $this->assertErrorContains('No client with that id.');
+        $this->assertOutputNotContains('Nothing changed');
+    }
+
+    /**
+     * A confidential client with the client credentials grant only (and $grants more), and a redirect URI the core
+     * accepts on it.
+     *
+     * @param list<string> $grants More grant types.
+     * @return \CakeDC\OAuth\Server\Client\Client
+     */
+    private function serviceClient(array $grants = []): Client
+    {
+        return OAuthServer::server()->clientRegistrar()->create(
+            'Service',
+            ['https://svc.example.com/cb'],
+            true,
+            array_merge([GrantType::CLIENT_CREDENTIALS], $grants),
+            ['api'],
+            false,
+        )['client'];
+    }
+
+    public function testEditRefusesRedirectUrisForAClientWithoutTheAuthorizationCodeGrant(): void
+    {
+        $options = [
+            '--redirect-uri https://new.example.com/cb',
+            '--add-redirect-uri https://new.example.com/cb',
+            '--remove-redirect-uri https://svc.example.com/cb',
+        ];
+        foreach ([[], [GrantType::REFRESH_TOKEN]] as $grants) {
+            $client = $this->serviceClient($grants);
+            foreach ($options as $option) {
+                $this->exec('oauth client edit ' . $client->clientId . ' --name Renamed ' . $option);
+
+                $this->assertExitError($option);
+                $this->assertErrorContains('authorization code grant');
+                $stored = $this->stored($client);
+                $this->assertSame(['https://svc.example.com/cb'], $stored->redirectUris, $option);
+                $this->assertSame('Service', $stored->name, $option);
+            }
+
+            // Anything else still changes, and the URIs stay.
+            $this->exec('oauth client edit ' . $client->clientId . ' --name Renamed');
+            $this->assertExitSuccess();
+            $this->assertSame('Renamed', $this->stored($client)->name);
+            $this->assertSame(['https://svc.example.com/cb'], $this->stored($client)->redirectUris);
+        }
     }
 
     public function testEditChangesTheName(): void
@@ -219,6 +277,24 @@ class CommandsTest extends TestCase
         $this->assertSame($client->redirectUris, $this->stored($client)->redirectUris);
     }
 
+    public function testEditRefusesAStoredScopeThatIsNoLongerConfiguredUntilTheScopesAreGiven(): void
+    {
+        $client = $this->manualClient(scopes: ['api', 'content:read']);
+        // The api resource goes away: its scope stays on the client.
+        Configure::delete('OAuthServer.resources.http://localhost/api');
+        OAuthServer::reset();
+
+        $this->exec('oauth client edit ' . $client->clientId . ' --name Renamed');
+        $this->assertExitError();
+        $this->assertErrorContains('The scope "api" does not exist.');
+        $this->assertSame('Editable', $this->stored($client)->name);
+
+        $this->exec('oauth client edit ' . $client->clientId . ' --name Renamed --scope content:read');
+        $this->assertExitSuccess();
+        $this->assertSame('Renamed', $this->stored($client)->name);
+        $this->assertSame(['content:read'], $this->stored($client)->scopes);
+    }
+
     public function testEditFailsForAnUnknownRevokedOrNonManualClient(): void
     {
         $this->exec('oauth client edit nope --name X');
@@ -229,6 +305,76 @@ class CommandsTest extends TestCase
         $this->exec('oauth client edit ' . $client->clientId . ' --name X');
         $this->assertExitError();
         $this->assertSame('Editable', $this->stored($client)->name);
+
+        // Clients that were not registered by hand: a self-registered one and a metadata document one.
+        $dynamic = OAuthServer::server()->clientRegistrar()->register([
+            'client_name' => 'Self made',
+            'redirect_uris' => ['https://dyn.example.com/cb'],
+            'token_endpoint_auth_method' => 'none',
+        ])['client'];
+        foreach ([$dynamic, $this->metadataDocumentClient()] as $other) {
+            $before = $this->stored($other);
+            $this->exec('oauth client edit ' . $other->clientId . ' --name X');
+            $this->assertExitError($other->type->value);
+            $this->assertErrorContains('Only clients registered by hand can be edited.');
+            $this->assertEquals($before, $this->stored($other), $other->type->value);
+        }
+    }
+
+    /**
+     * A client described by a metadata document, as the core stores one after fetching it.
+     *
+     * @return \CakeDC\OAuth\Server\Client\Client
+     */
+    private function metadataDocumentClient(): Client
+    {
+        $client = new Client(
+            id: Uuid::v4(),
+            clientId: 'https://claude.example.com/client.json',
+            type: ClientType::MetadataDocument,
+            applicationType: ApplicationType::Web,
+            name: 'Claude',
+            redirectUris: ['https://claude.example.com/cb'],
+            grantTypes: [GrantType::AUTHORIZATION_CODE, GrantType::REFRESH_TOKEN],
+            authMethod: ClientAuthMethod::None,
+            createdAt: new DateTimeImmutable('2026-01-02 03:04:05 UTC'),
+        );
+        OAuthServer::server()->storage()->saveClient($client);
+
+        return $client;
+    }
+
+    /**
+     * Stores a live access token of $client for the person $subject.
+     *
+     * @param \CakeDC\OAuth\Server\Client\Client $client The client.
+     * @param string $subject The person.
+     * @return void
+     */
+    private function storeToken(Client $client, string $subject): void
+    {
+        $this->fetchTable('CakeDC/OAuthServer.OauthTokens')->getConnection()->insert(TableNames::of('tokens'), [
+            'id' => Uuid::v4(),
+            'token_hash' => TokenGenerator::hash(Uuid::v4()),
+            'type' => 'access',
+            'family_id' => Uuid::v4(),
+            'oauth_client_id' => $client->id,
+            'subject' => $subject,
+            'subject_type' => 'user',
+            'resource' => 'http://localhost/mcp',
+            'scopes' => '[]',
+            'expires_at' => '2999-01-01 00:00:00',
+            'revoked_at' => null,
+            'created' => '2026-01-01 00:00:00',
+            'modified' => '2026-01-01 00:00:00',
+        ]);
+    }
+
+    private function liveTokens(Client $client): int
+    {
+        return $this->fetchTable('CakeDC/OAuthServer.OauthTokens')->find()
+            ->where(['oauth_client_id' => $client->id, 'revoked_at IS' => null])
+            ->count();
     }
 
     public function testSecretPrintsAWorkingSecretOnce(): void
@@ -260,6 +406,41 @@ class CommandsTest extends TestCase
 
         $this->exec('oauth client secret nope');
         $this->assertExitError();
+    }
+
+    public function testRevokeRevokesAMetadataDocumentClient(): void
+    {
+        // The only way to revoke one: the admin pages end its sessions, never more.
+        $client = $this->metadataDocumentClient();
+        $this->storeToken($client, '1');
+        $this->storeToken($client, '2');
+
+        $this->exec('oauth client revoke ' . $client->clientId);
+
+        $this->assertExitSuccess();
+        $this->assertOutputContains('Revoked the client and 2 token(s).');
+        $this->assertTrue($this->stored($client)->isRevoked());
+        $this->assertSame(0, $this->liveTokens($client));
+    }
+
+    public function testRevokingARevokedClientAgainSucceedsWithoutASecondEvent(): void
+    {
+        $client = $this->manualClient();
+        $events = new ArrayObject();
+        EventManager::instance()->on('OAuthServer.clientRevoked', function (EventInterface $event) use ($events): void {
+            $events[] = $event;
+        });
+        $this->exec('oauth client revoke ' . $client->clientId);
+        $this->assertExitSuccess();
+        $revokedAt = $this->stored($client)->revokedAt;
+        $this->assertNotNull($revokedAt);
+
+        $this->exec('oauth client revoke ' . $client->clientId);
+
+        $this->assertExitSuccess();
+        $this->assertOutputContains('Revoked the client and 0 token(s).');
+        $this->assertCount(1, $events);
+        $this->assertEquals($revokedAt, $this->stored($client)->revokedAt);
     }
 
     public function testRevokeDispatchesTheClientRevokedEvent(): void

@@ -7,12 +7,16 @@ use Cake\Command\Command;
 use Cake\Console\Arguments;
 use Cake\Console\ConsoleIo;
 use Cake\Console\ConsoleOptionParser;
+use CakeDC\OAuth\Server\Client\GrantType;
 use CakeDC\OAuth\Server\Exception\ClientNotEditableException;
 use CakeDC\OAuth\Server\Exception\InvalidClientException;
 use CakeDC\OAuthServer\OAuthServer;
 
 /**
  * `bin/cake oauth client edit <client_id>`: changes a client registered by hand.
+ *
+ * An unknown id always fails, with or without options. The redirect URIs of a client without the authorization code
+ * grant cannot be changed, as on the admin pages.
  */
 class OAuthClientEditCommand extends Command
 {
@@ -75,6 +79,14 @@ class OAuthClientEditCommand extends Command
         $introspection = (bool)($options['introspection'] ?? false);
         $noIntrospection = (bool)($options['no-introspection'] ?? false);
 
+        // First, so an unknown id fails whatever else was passed.
+        $server = OAuthServer::server();
+        $client = $server->storage()->findClientByClientId((string)$args->getArgument('client_id'));
+        if ($client === null) {
+            $io->error('No client with that id.');
+
+            return static::CODE_ERROR;
+        }
         if ($scopes !== null && $anyScope) {
             $io->error('Use either --scope or --any-scope, not both.');
 
@@ -93,11 +105,14 @@ class OAuthClientEditCommand extends Command
 
             return static::CODE_SUCCESS;
         }
-
-        $server = OAuthServer::server();
-        $client = $server->storage()->findClientByClientId((string)$args->getArgument('client_id'));
-        if ($client === null) {
-            $io->error('No client with that id.');
+        // The admin pages offer no redirect URIs for such a client and keep the stored ones: so does the console.
+        if (
+            ($replace !== null || $add !== [] || $remove !== [])
+            && !$client->allowsGrant(GrantType::AUTHORIZATION_CODE)
+        ) {
+            $io->error(
+                'This client does not use the authorization code grant, so its redirect URIs cannot be changed.',
+            );
 
             return static::CODE_ERROR;
         }
