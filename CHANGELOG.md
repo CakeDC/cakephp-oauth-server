@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.1.0 (unreleased)
+## 2.1.0 (2026-12-10)
 
 Client administration in the browser, and the matching commands. Nothing changes for an application that does not
 enable it: the new setting is off by default, no route is added and the existing commands behave as before.
