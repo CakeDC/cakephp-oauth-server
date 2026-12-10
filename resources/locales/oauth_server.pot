@@ -122,3 +122,54 @@ msgstr ""
 
 msgid "OAuth clients"
 msgstr ""
+
+msgid "New client"
+msgstr ""
+
+msgid "Search by name or client ID"
+msgstr ""
+
+msgid "Origin"
+msgstr ""
+
+msgid "All"
+msgstr ""
+
+msgid "Manual"
+msgstr ""
+
+msgid "Self-registered"
+msgstr ""
+
+msgid "Metadata document"
+msgstr ""
+
+msgid "Status"
+msgstr ""
+
+msgid "Active"
+msgstr ""
+
+msgid "Revoked"
+msgstr ""
+
+msgid "Filter"
+msgstr ""
+
+msgid "No clients match."
+msgstr ""
+
+msgid "Client ID"
+msgstr ""
+
+msgid "Open"
+msgstr ""
+
+msgid "Previous"
+msgstr ""
+
+msgid "Next"
+msgstr ""
+
+msgid "Page {0} of {1}"
+msgstr ""

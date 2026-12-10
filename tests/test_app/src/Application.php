@@ -100,6 +100,12 @@ class Application extends BaseApplication implements
             $builder->connect('/apix/**', ['controller' => 'Pages', 'action' => 'me']);
             // An MCP endpoint: Streamable HTTP posts every message here.
             $builder->connect('/mcp', ['controller' => 'Pages', 'action' => 'mcp']);
+            // The client admin controller routed by hand, to check it answers 404 whenever the admin pages are off.
+            $builder->connect('/clients-by-hand', [
+                'plugin' => 'CakeDC/OAuthServer',
+                'controller' => 'OAuthClients',
+                'action' => 'index',
+            ]);
             // A session route that changes state.
             // Routes whose first segment is a free parameter: an encoded slash must not reach them as a path,
             // and a path that looks like a resource's (/mcp/account/delete) must not carry its token there.

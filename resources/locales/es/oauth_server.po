@@ -124,3 +124,54 @@ msgstr "No tienes permiso para administrar clientes OAuth."
 
 msgid "OAuth clients"
 msgstr "Clientes OAuth"
+
+msgid "New client"
+msgstr "Nuevo cliente"
+
+msgid "Search by name or client ID"
+msgstr "Buscar por nombre o ID de cliente"
+
+msgid "Origin"
+msgstr "Origen"
+
+msgid "All"
+msgstr "Todos"
+
+msgid "Manual"
+msgstr "Manual"
+
+msgid "Self-registered"
+msgstr "Autorregistrado"
+
+msgid "Metadata document"
+msgstr "Documento de metadatos"
+
+msgid "Status"
+msgstr "Estado"
+
+msgid "Active"
+msgstr "Activo"
+
+msgid "Revoked"
+msgstr "Revocado"
+
+msgid "Filter"
+msgstr "Filtrar"
+
+msgid "No clients match."
+msgstr "Ningún cliente coincide."
+
+msgid "Client ID"
+msgstr "ID de cliente"
+
+msgid "Open"
+msgstr "Abrir"
+
+msgid "Previous"
+msgstr "Anterior"
+
+msgid "Next"
+msgstr "Siguiente"
+
+msgid "Page {0} of {1}"
+msgstr "Página {0} de {1}"

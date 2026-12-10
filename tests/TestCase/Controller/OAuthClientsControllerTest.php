@@ -13,12 +13,18 @@ use Cake\Routing\Exception\MissingRouteException;
 use Cake\Routing\Router;
 use Cake\TestSuite\IntegrationTestTrait;
 use Cake\TestSuite\TestCase;
+use CakeDC\OAuth\Server\Client\ApplicationType;
+use CakeDC\OAuth\Server\Client\Client;
+use CakeDC\OAuth\Server\Client\ClientAuthMethod;
+use CakeDC\OAuth\Server\Client\ClientType;
 use CakeDC\OAuth\Server\Http\HttpResponder;
 use CakeDC\OAuthServer\OAuthServer;
 use CakeDC\OAuthServer\OAuthServerPlugin;
+use CakeDC\OAuthServer\Storage\OrmStorage;
 use CakeDC\OAuthServer\Test\Support\Fixtures;
 use CakeDC\OAuthServer\Test\Support\Routed;
 use CakeDC\OAuthServer\View\PageCsp;
+use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 
@@ -588,5 +594,200 @@ class OAuthClientsControllerTest extends TestCase
         $this->assertResponseContains('Missing or incorrect CSRF cookie type.');
 
         $this->assertSame($before, $this->clientCount());
+    }
+
+    /**
+     * Saves a client.
+     *
+     * @param string $name Its name.
+     * @param \CakeDC\OAuth\Server\Client\ClientType $type How it came to exist.
+     * @param string $created When, as a date time string (UTC).
+     * @param string|null $revoked When it was revoked, if so.
+     * @param string|null $clientId Its client_id; made up when null.
+     * @return \CakeDC\OAuth\Server\Client\Client
+     */
+    private function addClient(
+        string $name,
+        ClientType $type = ClientType::Registered,
+        string $created = '2026-01-01 10:00:00',
+        ?string $revoked = null,
+        ?string $clientId = null,
+    ): Client {
+        static $n = 0;
+        $n++;
+        $client = new Client(
+            id: sprintf('00000000-0000-4000-8000-%012d', $n),
+            clientId: $clientId ?? sprintf('11111111-1111-4111-8111-%012d', $n),
+            type: $type,
+            applicationType: ApplicationType::Web,
+            name: $name,
+            redirectUris: ['https://app.example/cb'],
+            grantTypes: ['authorization_code'],
+            authMethod: ClientAuthMethod::None,
+            createdAt: new DateTimeImmutable($created . ' UTC'),
+            revokedAt: $revoked === null ? null : new DateTimeImmutable($revoked . ' UTC'),
+        );
+        (new OrmStorage())->saveClient($client);
+
+        return $client;
+    }
+
+    private function listAs(string $query = ''): string
+    {
+        $this->enableAdmin(fn(): bool => true);
+        $this->signIn();
+        $this->get('/oauth/admin/clients' . $query);
+        $this->assertResponseOk();
+
+        return (string)$this->_response->getBody();
+    }
+
+    /**
+     * The names in the rows of the list, in order.
+     *
+     * @param string $html The page.
+     * @return list<string>
+     */
+    private static function rowNames(string $html): array
+    {
+        preg_match_all('/<td class="client-name">(.*?)<\/td>/s', $html, $m);
+
+        return array_map(fn(string $v): string => trim(html_entity_decode(strip_tags($v))), $m[1]);
+    }
+
+    public function testThePagesAreOffWhenDisabledEvenIfRoutedAnotherWay(): void
+    {
+        $asked = 0;
+        Configure::write('OAuthServer.admin', ['enabled' => false, 'canManage' => function () use (&$asked): bool {
+            $asked++;
+
+            return true;
+        }]);
+        OAuthServer::reset();
+        // The test application routes the controller by hand (see its Application::routes()).
+        $this->signIn();
+
+        $this->get('/clients-by-hand');
+
+        $this->assertResponseCode(404);
+        $this->assertSame(0, $asked);
+    }
+
+    public function testTheListShowsEveryKindOfClient(): void
+    {
+        $this->addClient('Reports tool', ClientType::Registered);
+        $this->addClient('Self made', ClientType::Dynamic);
+        $this->addClient('Doc client', ClientType::MetadataDocument);
+
+        $html = $this->listAs();
+
+        $this->assertEqualsCanonicalizing(['Reports tool', 'Self made', 'Doc client'], self::rowNames($html));
+        $this->assertStringContainsString('Manual', $html);
+        $this->assertStringContainsString('Self-registered', $html);
+        $this->assertStringContainsString('Metadata document', $html);
+        $this->assertStringContainsString('Active', $html);
+        $this->assertStringContainsString('/oauth/admin/clients/new', $html);
+        $this->assertStringNotContainsString('<script', $html);
+    }
+
+    public function testActiveClientsByDefaultNewestFirst(): void
+    {
+        $this->addClient('Oldest', created: '2026-01-01 10:00:00');
+        $this->addClient('Newest', created: '2026-03-01 10:00:00');
+        $this->addClient('Middle', created: '2026-02-01 10:00:00');
+        $this->addClient('Gone', created: '2026-04-01 10:00:00', revoked: '2026-04-02 10:00:00');
+
+        $html = $this->listAs();
+
+        $this->assertSame(['Newest', 'Middle', 'Oldest'], self::rowNames($html));
+    }
+
+    public function testFilterByOriginAndStatus(): void
+    {
+        $this->addClient('Manual one', ClientType::Registered, '2026-01-05 10:00:00');
+        $this->addClient('Dynamic one', ClientType::Dynamic, '2026-01-04 10:00:00');
+        $this->addClient('Doc one', ClientType::MetadataDocument, '2026-01-03 10:00:00');
+        $this->addClient('Revoked manual', ClientType::Registered, '2026-01-02 10:00:00', '2026-02-01 10:00:00');
+
+        $this->assertSame(['Manual one'], self::rowNames($this->listAs('?origin=manual')));
+        $this->assertSame(['Dynamic one'], self::rowNames($this->listAs('?origin=dynamic')));
+        $this->assertSame(['Doc one'], self::rowNames($this->listAs('?origin=metadata')));
+        $this->assertSame(['Revoked manual'], self::rowNames($this->listAs('?status=revoked')));
+        $this->assertSame(
+            ['Manual one', 'Dynamic one', 'Doc one', 'Revoked manual'],
+            self::rowNames($this->listAs('?status=all')),
+        );
+        $this->assertSame(['Revoked manual'], self::rowNames($this->listAs('?status=all&origin=manual&q=revoked')));
+        $this->assertStringContainsString('Revoked', $this->listAs('?status=revoked'));
+    }
+
+    public function testSearchByNameOrExactClientId(): void
+    {
+        $this->addClient('Billing portal', clientId: 'aaaaaaaa-1111-4111-8111-000000000001');
+        $this->addClient('Reports', clientId: 'aaaaaaaa-1111-4111-8111-000000000002');
+        $this->addClient('100% sure_thing');
+        $this->addClient('1000 surexthing');
+
+        $this->assertSame(['Billing portal'], self::rowNames($this->listAs('?q=billing')));
+        $this->assertSame(['Reports'], self::rowNames($this->listAs('?q=aaaaaaaa-1111-4111-8111-000000000002')));
+        // Only the whole client_id matches, not a piece of it.
+        $this->assertSame([], self::rowNames($this->listAs('?q=aaaaaaaa-1111')));
+        // % and _ are the user's own characters, not wildcards.
+        $this->assertSame(['100% sure_thing'], self::rowNames($this->listAs('?q=' . rawurlencode('0% sure_t'))));
+        $this->assertSame(['100% sure_thing'], self::rowNames($this->listAs('?q=' . rawurlencode('%'))));
+        $this->assertSame(['100% sure_thing'], self::rowNames($this->listAs('?q=' . rawurlencode('_'))));
+    }
+
+    public function testTwentyFivePerPage(): void
+    {
+        for ($i = 1; $i <= 26; $i++) {
+            $this->addClient(sprintf('Client %02d', $i), created: sprintf('2026-01-%02d 10:00:00', $i));
+        }
+
+        $page1 = $this->listAs();
+        $this->assertCount(25, self::rowNames($page1));
+        $this->assertStringContainsString('page=2', $page1);
+        $this->assertStringNotContainsString('Client 01<', $page1);
+
+        $page2 = $this->listAs('?page=2');
+        $this->assertSame(['Client 01'], self::rowNames($page2));
+
+        // Out of range: the last page; nonsense: the first.
+        $this->assertSame(['Client 01'], self::rowNames($this->listAs('?page=99')));
+        $this->assertCount(25, self::rowNames($this->listAs('?page=abc')));
+        $this->assertCount(25, self::rowNames($this->listAs('?page=-3')));
+    }
+
+    public function testTheFullClientIdIsSelectable(): void
+    {
+        $client = $this->addClient('Reports');
+
+        $html = $this->listAs();
+
+        $this->assertMatchesRegularExpression(
+            '/<input[^>]*readonly[^>]*value="' . preg_quote($client->clientId, '/') . '"|<input[^>]*value="'
+            . preg_quote($client->clientId, '/') . '"[^>]*readonly/',
+            $html,
+        );
+    }
+
+    public function testNamesAreEscaped(): void
+    {
+        $this->addClient('<b>Bold</b> & "q"');
+
+        $html = $this->listAs();
+
+        $this->assertStringNotContainsString('<b>Bold</b>', $html);
+        $this->assertStringContainsString('&lt;b&gt;Bold&lt;/b&gt;', $html);
+    }
+
+    public function testUnknownFilterValuesFallBackToTheDefaults(): void
+    {
+        $this->addClient('Live');
+        $this->addClient('Gone', revoked: '2026-02-01 10:00:00');
+
+        $html = $this->listAs('?origin=bogus&status=bogus&q[]=x');
+
+        $this->assertSame(['Live'], self::rowNames($html));
     }
 }

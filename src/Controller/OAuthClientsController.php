@@ -4,17 +4,26 @@ declare(strict_types=1);
 namespace CakeDC\OAuthServer\Controller;
 
 use Cake\Controller\Controller;
+use Cake\Core\Configure;
+use Cake\Database\Expression\QueryExpression;
 use Cake\Event\EventInterface;
 use Cake\Http\Exception\ForbiddenException;
 use Cake\Http\Exception\HttpException;
+use Cake\Http\Exception\NotFoundException;
 use Cake\Http\ResponseFactory;
 use Cake\Http\StreamFactory;
+use Cake\ORM\Locator\LocatorAwareTrait;
+use Cake\ORM\Table;
 use CakeDC\OAuth\Server\AuthorizationServer;
+use CakeDC\OAuth\Server\Client\Client;
+use CakeDC\OAuth\Server\Client\ClientType;
 use CakeDC\OAuth\Server\Http\HttpResponder;
 use CakeDC\OAuth\Server\Owner\ResourceOwner;
+use CakeDC\OAuth\Server\Token\TokenGenerator;
 use CakeDC\OAuthServer\Config\PluginConfig;
 use CakeDC\OAuthServer\Log\CakeLogger;
 use CakeDC\OAuthServer\Server\ServerFactory;
+use CakeDC\OAuthServer\Storage\OrmStorage;
 use CakeDC\OAuthServer\View\PageCsp;
 use LogicException;
 use Psr\Http\Message\ResponseInterface;
@@ -40,6 +49,7 @@ use Throwable;
  */
 class OAuthClientsController extends Controller
 {
+    use LocatorAwareTrait;
     use ServerUnavailableTrait;
 
     /**
@@ -57,6 +67,19 @@ class OAuthClientsController extends Controller
      * The plugin's layout, used when `OAuthServer.admin.layout` is null.
      */
     private const PLUGIN_LAYOUT = 'CakeDC/OAuthServer.oauth';
+
+    private const PAGE_SIZE = 25;
+
+    /**
+     * The origin filter values and the client type each one stands for.
+     *
+     * @var array<string, \CakeDC\OAuth\Server\Client\ClientType>
+     */
+    private const ORIGINS = [
+        'manual' => ClientType::Registered,
+        'dynamic' => ClientType::Dynamic,
+        'metadata' => ClientType::MetadataDocument,
+    ];
 
     private ?AuthorizationServer $server = null;
 
@@ -83,10 +106,15 @@ class OAuthClientsController extends Controller
      * @return void
      * @throws \Cake\Http\Exception\ServiceUnavailableException While the configuration is invalid.
      * @throws \Cake\Http\Exception\ForbiddenException When canManage does not accept the person.
+     * @throws \Cake\Http\Exception\NotFoundException When `OAuthServer.admin.enabled` is not true, however the
+     *   request was routed here.
      */
     public function beforeFilter(EventInterface $event): void
     {
         parent::beforeFilter($event);
+        if (Configure::read('OAuthServer.admin.enabled') !== true) {
+            throw new NotFoundException();
+        }
         $config = PluginConfig::fromConfigure();
         $factory = new ServerFactory($config);
         try {
@@ -128,12 +156,95 @@ class OAuthClientsController extends Controller
     }
 
     /**
-     * GET {prefix}/admin/clients.
+     * GET {prefix}/admin/clients: one page of clients, newest first, filtered by `q` (a part of the name, or a whole
+     * client_id), `origin` (all, manual, dynamic, metadata) and `status` (active, revoked, all). Only reads.
+     *
+     * Sets `clients` (core Client objects), `paging` (page, pages, count) and `filters` (q, origin, status).
      *
      * @return void
      */
     public function index(): void
     {
+        $this->admin();
+        $filters = $this->listFilters();
+        $table = $this->clientsTable();
+        $query = $table->find()->select(['id']);
+        $type = self::ORIGINS[$filters['origin']] ?? null;
+        if ($type !== null) {
+            $query->where(['type' => $type->value]);
+        }
+        if ($filters['status'] === 'active') {
+            $query->where(['revoked_at IS' => null]);
+        } elseif ($filters['status'] === 'revoked') {
+            $query->where(['revoked_at IS NOT' => null]);
+        }
+        if ($filters['q'] !== '') {
+            // A name has the text in it (% and _ are the person's own characters), or the client_id is exactly it.
+            $query->where(new QueryExpression("(name LIKE :like ESCAPE '!' OR client_id_hash = :hash)"))
+                ->bind(':like', '%' . preg_replace('/[!%_]/', '!$0', $filters['q']) . '%', 'string')
+                ->bind(':hash', TokenGenerator::hash($filters['q']), 'string');
+        }
+        $count = $query->count();
+        $pages = max(1, (int)ceil($count / self::PAGE_SIZE));
+        $page = min($pages, max(1, (int)filter_var($this->request->getQuery('page'), FILTER_VALIDATE_INT)));
+        $ids = $query
+            ->orderBy(['created' => 'DESC', 'id' => 'ASC'])
+            ->limit(self::PAGE_SIZE)
+            ->offset(($page - 1) * self::PAGE_SIZE)
+            ->all()
+            ->extract('id')
+            ->toList();
+        $storage = $this->storage();
+        $clients = [];
+        foreach ($ids as $id) {
+            $client = $storage->findClientById((string)$id);
+            if ($client instanceof Client) {
+                $clients[] = $client;
+            }
+        }
+        $this->set(['clients' => $clients, 'paging' => compact('page', 'pages', 'count'), 'filters' => $filters]);
+    }
+
+    /**
+     * The filters of the list, from the query string; what is not one of the known values is the default.
+     *
+     * @return array{q: string, origin: string, status: string}
+     */
+    private function listFilters(): array
+    {
+        $q = $this->request->getQuery('q');
+        $origin = $this->request->getQuery('origin');
+        $status = $this->request->getQuery('status');
+
+        return [
+            'q' => is_string($q) ? mb_substr(trim($q), 0, 255) : '',
+            'origin' => is_string($origin) && ($origin === 'all' || isset(self::ORIGINS[$origin])) ? $origin : 'all',
+            'status' => in_array($status, ['active', 'revoked', 'all'], true) ? (string)$status : 'active',
+        ];
+    }
+
+    /**
+     * The storage the server uses, for reading clients as the core's objects.
+     *
+     * @return \CakeDC\OAuthServer\Storage\OrmStorage
+     */
+    protected function storage(): OrmStorage
+    {
+        $this->server();
+
+        return new OrmStorage();
+    }
+
+    /**
+     * The clients table (its name follows the plugin's configurable table prefix).
+     *
+     * @return \Cake\ORM\Table
+     */
+    protected function clientsTable(): Table
+    {
+        $this->server();
+
+        return $this->fetchTable('CakeDC/OAuthServer.OauthClients');
     }
 
     /**
