@@ -671,6 +671,12 @@ class OAuthClientsControllerTest extends TestCase
 
         $this->assertResponseCode(404);
         $this->assertSame(0, $asked);
+
+        // Control: enabled, the same route does reach the controller.
+        $this->enableAdmin(fn(): bool => true);
+        $this->signIn();
+        $this->get('/clients-by-hand');
+        $this->assertResponseOk();
     }
 
     public function testTheListShowsEveryKindOfClient(): void
@@ -729,6 +735,7 @@ class OAuthClientsControllerTest extends TestCase
         $this->addClient('1000 surexthing');
 
         $this->assertSame(['Billing portal'], self::rowNames($this->listAs('?q=billing')));
+        $this->assertSame(['Billing portal'], self::rowNames($this->listAs('?q=BILLING+Port')));
         $this->assertSame(['Reports'], self::rowNames($this->listAs('?q=aaaaaaaa-1111-4111-8111-000000000002')));
         // Only the whole client_id matches, not a piece of it.
         $this->assertSame([], self::rowNames($this->listAs('?q=aaaaaaaa-1111')));

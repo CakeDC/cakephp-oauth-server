@@ -179,9 +179,9 @@ class OAuthClientsController extends Controller
             $query->where(['revoked_at IS NOT' => null]);
         }
         if ($filters['q'] !== '') {
-            // A name has the text in it (% and _ are the person's own characters), or the client_id is exactly it.
-            $query->where(new QueryExpression("(name LIKE :like ESCAPE '!' OR client_id_hash = :hash)"))
-                ->bind(':like', '%' . preg_replace('/[!%_]/', '!$0', $filters['q']) . '%', 'string')
+            // A name has the text in it, whatever the case on every database (% and _ are the person's own characters), or the client_id is exactly it.
+            $query->where(new QueryExpression("(LOWER(name) LIKE :like ESCAPE '!' OR client_id_hash = :hash)"))
+                ->bind(':like', '%' . preg_replace('/[!%_]/', '!$0', mb_strtolower($filters['q'])) . '%', 'string')
                 ->bind(':hash', TokenGenerator::hash($filters['q']), 'string');
         }
         $count = $query->count();
