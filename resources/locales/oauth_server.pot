@@ -287,3 +287,69 @@ msgstr ""
 
 msgid "Open the client"
 msgstr ""
+
+msgid "Edit {0}"
+msgstr ""
+
+msgid "Save changes"
+msgstr ""
+
+msgid "The changes were saved."
+msgstr ""
+
+msgid "These scopes of the client are not configured any more:"
+msgstr ""
+
+msgid "Saving removes them."
+msgstr ""
+
+msgid "Edit"
+msgstr ""
+
+msgid "Regenerate the secret"
+msgstr ""
+
+msgid "End all sessions"
+msgstr ""
+
+msgid "Type"
+msgstr ""
+
+msgid "Application type"
+msgstr ""
+
+msgid "Grant types"
+msgstr ""
+
+msgid "Connected people"
+msgstr ""
+
+msgid "Created"
+msgstr ""
+
+msgid "Revoked at"
+msgstr ""
+
+msgid "Public"
+msgstr ""
+
+msgid "Confidential"
+msgstr ""
+
+msgid "Native"
+msgstr ""
+
+msgid "Web"
+msgstr ""
+
+msgid "None"
+msgstr ""
+
+msgid "Yes"
+msgstr ""
+
+msgid "No"
+msgstr ""
+
+msgid "This client is described by a metadata document, so it cannot be revoked here. To block the application, use the cimd.allowedHosts or cimd.enabled settings. To revoke it for good, run bin/cake oauth client revoke."
+msgstr ""

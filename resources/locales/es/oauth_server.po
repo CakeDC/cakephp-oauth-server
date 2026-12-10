@@ -289,3 +289,69 @@ msgstr "Secreto del cliente"
 
 msgid "Open the client"
 msgstr "Abrir el cliente"
+
+msgid "Edit {0}"
+msgstr "Editar {0}"
+
+msgid "Save changes"
+msgstr "Guardar los cambios"
+
+msgid "The changes were saved."
+msgstr "Se guardaron los cambios."
+
+msgid "These scopes of the client are not configured any more:"
+msgstr "Estos permisos del cliente ya no están configurados:"
+
+msgid "Saving removes them."
+msgstr "Al guardar se quitan."
+
+msgid "Edit"
+msgstr "Editar"
+
+msgid "Regenerate the secret"
+msgstr "Generar un secreto nuevo"
+
+msgid "End all sessions"
+msgstr "Cerrar todas las sesiones"
+
+msgid "Type"
+msgstr "Tipo"
+
+msgid "Application type"
+msgstr "Tipo de aplicación"
+
+msgid "Grant types"
+msgstr "Tipos de concesión"
+
+msgid "Connected people"
+msgstr "Personas conectadas"
+
+msgid "Created"
+msgstr "Creado"
+
+msgid "Revoked at"
+msgstr "Revocado el"
+
+msgid "Public"
+msgstr "Público"
+
+msgid "Confidential"
+msgstr "Confidencial"
+
+msgid "Native"
+msgstr "Nativa"
+
+msgid "Web"
+msgstr "Web"
+
+msgid "None"
+msgstr "Ninguno"
+
+msgid "Yes"
+msgstr "Sí"
+
+msgid "No"
+msgstr "No"
+
+msgid "This client is described by a metadata document, so it cannot be revoked here. To block the application, use the cimd.allowedHosts or cimd.enabled settings. To revoke it for good, run bin/cake oauth client revoke."
+msgstr "Este cliente se describe con un documento de metadatos, así que aquí no se puede revocar. Para bloquear la aplicación usa los ajustes cimd.allowedHosts o cimd.enabled. Para revocarlo de forma permanente, ejecuta bin/cake oauth client revoke."

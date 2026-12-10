@@ -14,6 +14,7 @@
  * @var int $uriRows How many redirect URI inputs to show.
  * @var bool $canAddUri Whether to offer "Add another URI".
  * @var array<string, string> $scopeChoices The configured scopes: name => description.
+ * @var list<string> $removedScopes Stored scopes that are not configured any more (the edit form); saving drops them.
  */
 
 $this->assign('title', h($formTitle));
@@ -52,6 +53,7 @@ $error = fn(string $field, string $id): string => isset($errors[$field])
 $describedBy = fn(string $field, string $id): string => isset($errors[$field])
     ? ' aria-describedby="' . h($id . '-error') . '" aria-invalid="true"'
     : '';
+$removedScopes ??= [];
 $checked = fn(bool $on): string => $on ? ' checked' : '';
 ?>
 <h1><?= h($formTitle) ?></h1>
@@ -101,6 +103,15 @@ $checked = fn(bool $on): string => $on ? ' checked' : '';
             <code><?= h($scope) ?></code> <span class="oauth-muted"><?= h($description) ?></span>
         </label>
     <?php endforeach; ?>
+    <?php if ($removedScopes !== []) : ?>
+        <p class="oauth-warning" id="oauth-removed-scopes">
+            <?= h(__d('oauth_server', 'These scopes of the client are not configured any more:')) ?>
+            <?php foreach ($removedScopes as $scope) : ?>
+                <code><?= h($scope) ?></code>
+            <?php endforeach; ?>
+            <?= h(__d('oauth_server', 'Saving removes them.')) ?>
+        </p>
+    <?php endif; ?>
     <?= $error('scopes', 'oauth-scopes') ?>
 </fieldset>
 <?php if ($showIntrospection) : ?>

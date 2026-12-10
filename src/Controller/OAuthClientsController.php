@@ -18,11 +18,14 @@ use Cake\ORM\Table;
 use CakeDC\OAuth\Server\AuthorizationServer;
 use CakeDC\OAuth\Server\Client\ApplicationType;
 use CakeDC\OAuth\Server\Client\Client;
+use CakeDC\OAuth\Server\Client\ClientAuthMethod;
 use CakeDC\OAuth\Server\Client\ClientType;
 use CakeDC\OAuth\Server\Client\GrantType;
+use CakeDC\OAuth\Server\Exception\ClientNotEditableException;
 use CakeDC\OAuth\Server\Exception\InvalidClientException;
 use CakeDC\OAuth\Server\Http\HttpResponder;
 use CakeDC\OAuth\Server\Owner\ResourceOwner;
+use CakeDC\OAuth\Server\Owner\SubjectType;
 use CakeDC\OAuth\Server\Token\TokenGenerator;
 use CakeDC\OAuthServer\Config\PluginConfig;
 use CakeDC\OAuthServer\Log\CakeLogger;
@@ -90,6 +93,11 @@ class OAuthClientsController extends Controller
      * them until the credentials page shows them, once.
      */
     private const CREDENTIALS_KEY = 'OAuthServer.admin.credentials';
+
+    /**
+     * The session key of the short message the next client page shows once (what was just done).
+     */
+    private const NOTICE_KEY = 'OAuthServer.admin.notice';
 
     /**
      * At most this many redirect URI inputs on a client form, as many URIs as the core registers.
@@ -264,6 +272,189 @@ class OAuthClientsController extends Controller
             }
         }
         $this->set(['clients' => $clients, 'paging' => compact('page', 'pages', 'count'), 'filters' => $filters]);
+    }
+
+    /**
+     * GET {prefix}/admin/clients/{id}: a client's page (templates/OAuthClients/view.php), with the buttons that fit it.
+     *
+     * Sets `client` (the core Client), `connectedPeople` (how many different people have a live token of it: not
+     * revoked, not expired, not a client credentials token), `canEdit` (registered by hand, not revoked),
+     * `canRegenerate` (registered by hand, confidential, not revoked), `canRevoke` (not revoked, and not a metadata
+     * document client: its application is blocked with `cimd.allowedHosts` or `cimd.enabled`), `canEndSessions` (a
+     * metadata document client, not revoked) and `notice` (the message of the change that led here, shown once, or
+     * null). Only reads, apart from taking the notice out of the session.
+     *
+     * @param string $id The client's internal id (a UUID by the route).
+     * @return void
+     * @throws \Cake\Http\Exception\NotFoundException When there is no such client.
+     */
+    public function view(string $id): void
+    {
+        $this->admin();
+        $client = $this->client($id);
+        $notice = $this->request->is('get') ? $this->request->getSession()->consume(self::NOTICE_KEY) : null;
+        $active = !$client->isRevoked();
+        $manual = $client->type === ClientType::Registered;
+        $metadata = $client->type === ClientType::MetadataDocument;
+        $this->set([
+            'client' => $client,
+            'connectedPeople' => $this->connectedPeople($client),
+            'canEdit' => $manual && $active,
+            'canRegenerate' => $manual && $active && $client->authMethod !== ClientAuthMethod::None,
+            'canRevoke' => $active && !$metadata,
+            'canEndSessions' => $metadata && $active,
+            'notice' => is_string($notice) ? $notice : null,
+        ]);
+    }
+
+    /**
+     * GET/POST {prefix}/admin/clients/{id}/edit: the edit form of a client registered by hand
+     * (templates/OAuthClients/form.php, the kind shown as text).
+     *
+     * A POST takes the name, redirect URIs, scopes and introspection from the form and nothing else (the kind, grant
+     * types and application type stay as the client has them, whatever is posted), and sends them to the core
+     * (`ClientRegistrar::update()`). A POST with `more` shows one more URI row and saves nothing. A refusal shows the
+     * form again, as typed, with the message next to its field. On success the change is logged on the `oauth` scope
+     * (the administrator and the client_id), a notice waits for the client page, and the answer is a 303 to it.
+     *
+     * @param string $id The client's internal id (a UUID by the route).
+     * @return \Cake\Http\Response|null
+     * @throws \Cake\Http\Exception\NotFoundException When there is no such client, or it cannot be edited (not
+     *   registered by hand, or revoked).
+     */
+    public function edit(string $id): ?Response
+    {
+        $this->admin();
+        $client = $this->client($id);
+        if ($client->type !== ClientType::Registered || $client->isRevoked()) {
+            throw new NotFoundException();
+        }
+        $kind = self::kindOf($client);
+        $form = [
+            'values' => [
+                'name' => $client->name,
+                'kind' => $kind,
+                'redirect_uris' => $client->redirectUris,
+                'scopes_mode' => $client->scopes === null ? 'any' : 'some',
+                'scopes' => $client->scopes ?? [],
+                'introspection' => $client->allowIntrospection,
+            ],
+            'errors' => [],
+            'rows' => 0,
+        ];
+        $more = false;
+        if ($this->request->is('post')) {
+            $form = $this->postedClientForm(false);
+            $form['values']['kind'] = $kind;
+            $more = $this->request->getData('more') !== null;
+            if ($more) {
+                $form['errors'] = [];
+            } elseif ($form['errors'] === []) {
+                try {
+                    return $this->updateClient($client, $form['values']);
+                } catch (InvalidClientException $e) {
+                    $form['errors'] = self::clientErrors($e, $form['values']['redirect_uris']);
+                } catch (ClientNotEditableException) {
+                    // Revoked or gone since it was read.
+                    throw new NotFoundException();
+                }
+            }
+        }
+        $removed = array_values(array_diff($client->scopes ?? [], array_keys($this->scopeChoices())));
+
+        return $this->renderClientForm(
+            __d('oauth_server', 'Edit {0}', $client->name),
+            ['_name' => 'oauth.admin.clients.edit', 'id' => $client->id],
+            __d('oauth_server', 'Save changes'),
+            false,
+            $form['values'],
+            $form['errors'],
+            self::uriRows(count($form['values']['redirect_uris']), $form['rows'], $more),
+            $removed,
+        );
+    }
+
+    /**
+     * Saves a valid edit form through the core, logs it, leaves the notice for the client page and sends the browser
+     * there (303).
+     *
+     * @param \CakeDC\OAuth\Server\Client\Client $client The client being edited.
+     * @param array{name: string, kind: string, redirect_uris: list<string>, scopes_mode: string, scopes: list<string>, introspection: bool} $values The form, with the client's kind.
+     * @return \Cake\Http\Response|null The redirect; null when a `Controller.beforeRedirect` listener stopped it.
+     * @throws \CakeDC\OAuth\Server\Exception\InvalidClientException When the core refuses it; nothing is stored then.
+     * @throws \CakeDC\OAuth\Server\Exception\ClientNotEditableException When it was revoked or removed meanwhile.
+     */
+    private function updateClient(Client $client, array $values): ?Response
+    {
+        $updated = $this->server()->clientRegistrar()->update(
+            $client,
+            $values['name'],
+            // A service has no redirect URIs, whatever was typed.
+            $values['kind'] === 'service' ? [] : $values['redirect_uris'],
+            self::scopesFor($values),
+            // Introspection needs a secret: ignored for a public client.
+            $client->authMethod !== ClientAuthMethod::None && $values['introspection'],
+        );
+        $this->request->getSession()->write(self::NOTICE_KEY, __d('oauth_server', 'The changes were saved.'));
+        (new CakeLogger())->info('The administrator {admin} updated the OAuth client {client_id}.', [
+            'admin' => $this->admin()->subject,
+            'client_id' => $updated->clientId,
+        ]);
+
+        return $this->redirect(['_name' => 'oauth.admin.clients.view', 'id' => $updated->id], 303);
+    }
+
+    /**
+     * The client with this internal id, as the server's storage reads it.
+     *
+     * @param string $id The internal id.
+     * @return \CakeDC\OAuth\Server\Client\Client
+     * @throws \Cake\Http\Exception\NotFoundException When there is no such client.
+     */
+    private function client(string $id): Client
+    {
+        return $this->storage()->findClientById($id) ?? throw new NotFoundException();
+    }
+
+    /**
+     * How many different people have a live token of the client: not revoked, not expired, and not the token of a
+     * client itself (client credentials).
+     *
+     * @param \CakeDC\OAuth\Server\Client\Client $client The client.
+     * @return int
+     */
+    private function connectedPeople(Client $client): int
+    {
+        $this->server();
+
+        return $this->fetchTable('CakeDC/OAuthServer.OauthTokens')->find()
+            ->select(['subject'])
+            ->distinct(['subject'])
+            ->where([
+                'oauth_client_id' => $client->id,
+                'subject_type' => SubjectType::User->value,
+                'revoked_at IS' => null,
+                'OR' => ['expires_at IS' => null, 'expires_at >' => $this->server()->clock()->now()],
+            ])
+            ->count();
+    }
+
+    /**
+     * The kind of the new client form that a client registered by hand corresponds to, the reverse of KINDS: only
+     * client credentials is a service; otherwise a client with a secret is a web application, and a public one is a
+     * mobile or desktop application when its application type says so, a browser application otherwise.
+     *
+     * @param \CakeDC\OAuth\Server\Client\Client $client The client.
+     * @return string
+     */
+    private static function kindOf(Client $client): string
+    {
+        return match (true) {
+            $client->grantTypes === [GrantType::CLIENT_CREDENTIALS] => 'service',
+            $client->authMethod !== ClientAuthMethod::None => 'web',
+            $client->applicationType === ApplicationType::Native => 'native',
+            default => 'browser',
+        };
     }
 
     /**
@@ -550,6 +741,7 @@ class OAuthClientsController extends Controller
      * @param array{name: string, kind: string, redirect_uris: list<string>, scopes_mode: string, scopes: list<string>, introspection: bool} $values The form.
      * @param array<string, string> $errors Messages by field (see clientErrors()).
      * @param int $rows How many redirect URI inputs to show.
+     * @param list<string> $removedScopes The client's stored scopes that are not configured any more.
      * @return \Cake\Http\Response
      */
     private function renderClientForm(
@@ -560,6 +752,7 @@ class OAuthClientsController extends Controller
         array $values,
         array $errors,
         int $rows,
+        array $removedScopes = [],
     ): Response {
         $this->set([
             'formTitle' => $title,
@@ -571,6 +764,7 @@ class OAuthClientsController extends Controller
             'uriRows' => $rows,
             'canAddUri' => $rows < self::MAX_URI_ROWS,
             'scopeChoices' => $this->scopeChoices(),
+            'removedScopes' => $removedScopes,
         ]);
 
         return $this->render('form');

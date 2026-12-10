@@ -23,6 +23,7 @@ use CakeDC\OAuth\Server\Client\ClientAuthMethod;
 use CakeDC\OAuth\Server\Client\ClientType;
 use CakeDC\OAuth\Server\Client\GrantType;
 use CakeDC\OAuth\Server\Event\ClientRegistered;
+use CakeDC\OAuth\Server\Event\ClientUpdated;
 use CakeDC\OAuth\Server\Exception\InvalidClientException;
 use CakeDC\OAuth\Server\Http\HttpResponder;
 use CakeDC\OAuthServer\Controller\OAuthClientsController;
@@ -31,6 +32,7 @@ use CakeDC\OAuthServer\OAuthServerPlugin;
 use CakeDC\OAuthServer\Storage\OrmStorage;
 use CakeDC\OAuthServer\Test\Support\Fixtures;
 use CakeDC\OAuthServer\Test\Support\Routed;
+use CakeDC\OAuthServer\Test\Support\TableNames;
 use CakeDC\OAuthServer\View\PageCsp;
 use DateTimeImmutable;
 use DOMDocument;
@@ -1553,5 +1555,640 @@ class OAuthClientsControllerTest extends TestCase
             ['introspection' => 'Refused.'],
             $errors->invoke(null, $refusal(InvalidClientException::FIELD_INTROSPECTION), $uris),
         );
+    }
+
+    /**
+     * Stores a client with the settings the client page and the edit form care about.
+     *
+     * @param string $name Its name.
+     * @param \CakeDC\OAuth\Server\Client\ClientType $type How it came to exist.
+     * @param bool $confidential Whether it has a secret.
+     * @param list<string> $grantTypes Its grant types.
+     * @param \CakeDC\OAuth\Server\Client\ApplicationType $applicationType Its application type.
+     * @param list<string>|null $scopes Its scopes; null for any.
+     * @param array<string, mixed> $more More constructor arguments (`revokedAt`, `lastUsedAt`, `clientId`...).
+     * @return \CakeDC\OAuth\Server\Client\Client
+     */
+    private function storeClient(
+        string $name,
+        ClientType $type = ClientType::Registered,
+        bool $confidential = true,
+        array $grantTypes = [GrantType::AUTHORIZATION_CODE, GrantType::REFRESH_TOKEN],
+        ApplicationType $applicationType = ApplicationType::Web,
+        ?array $scopes = null,
+        array $more = [],
+    ): Client {
+        static $n = 0;
+        $n++;
+        $client = new Client(...$more + [
+            'id' => sprintf('00000000-0000-4000-9000-%012d', $n),
+            'clientId' => sprintf('33333333-3333-4333-8333-%012d', $n),
+            'type' => $type,
+            'applicationType' => $applicationType,
+            'name' => $name,
+            'redirectUris' => $grantTypes === [GrantType::CLIENT_CREDENTIALS] ? [] : ['https://app.example/cb'],
+            'grantTypes' => $grantTypes,
+            'authMethod' => $confidential ? ClientAuthMethod::SecretBasic : ClientAuthMethod::None,
+            'createdAt' => new DateTimeImmutable('2026-01-02 03:04:05 UTC'),
+            'secretHash' => $confidential ? hash('sha256', 'a-secret') : null,
+            'scopes' => $scopes,
+        ]);
+        (new OrmStorage())->saveClient($client);
+
+        return $client;
+    }
+
+    /**
+     * Stores a token of a client.
+     *
+     * @param \CakeDC\OAuth\Server\Client\Client $client Its client.
+     * @param string $subject Who it belongs to.
+     * @param string $subjectType `user` or `client`.
+     * @param string|null $expires When it expires (UTC), if ever.
+     * @param string|null $revoked When it was revoked (UTC), if so.
+     * @return void
+     */
+    private function storeToken(
+        Client $client,
+        string $subject,
+        string $subjectType = 'user',
+        ?string $expires = '2999-01-01 00:00:00',
+        ?string $revoked = null,
+    ): void {
+        static $n = 0;
+        $n++;
+        $this->fetchTable('CakeDC/OAuthServer.OauthTokens')->getConnection()->insert(TableNames::of('tokens'), [
+            'id' => sprintf('00000000-0000-4000-a000-%012d', $n),
+            'token_hash' => hash('sha256', 'token-' . $n),
+            'type' => 'access',
+            'family_id' => sprintf('00000000-0000-4000-b000-%012d', $n),
+            'oauth_client_id' => $client->id,
+            'subject' => $subject,
+            'subject_type' => $subjectType,
+            'resource' => 'https://example.com/mcp',
+            'scopes' => '[]',
+            'expires_at' => $expires,
+            'revoked_at' => $revoked,
+            'created' => '2026-01-01 00:00:00',
+            'modified' => '2026-01-01 00:00:00',
+        ]);
+    }
+
+    private function viewPath(Client $client, string $suffix = ''): string
+    {
+        return '/oauth/admin/clients/' . $client->id . $suffix;
+    }
+
+    private function openAsAdmin(string $path): string
+    {
+        $this->enableAdminForAdministrators();
+        $this->signIn();
+        $this->get($path);
+        $this->assertResponseOk();
+        $this->assertAdminHeaders($path);
+
+        return $this->body();
+    }
+
+    /**
+     * The actions the buttons of the client page lead to, in order (`edit`, `secret`, `revoke`, `sessions`).
+     *
+     * @param string $html The page.
+     * @param \CakeDC\OAuth\Server\Client\Client $client The client.
+     * @return list<string>
+     */
+    private function buttonsOf(string $html, Client $client): array
+    {
+        $actions = [];
+        foreach (self::elements($html, '//a[contains(@class, "oauth-button")]') as $link) {
+            $href = $link->getAttribute('href');
+            $this->assertStringStartsWith('/oauth/admin/clients/' . $client->id . '/', $href);
+            $actions[] = substr($href, strlen('/oauth/admin/clients/' . $client->id . '/'));
+        }
+
+        return $actions;
+    }
+
+    public function testTheClientPageShowsEverything(): void
+    {
+        $client = $this->storeClient(
+            'Reports <b>&',
+            scopes: ['api', 'content:read'],
+            more: [
+                'redirectUris' => ['https://app.example/cb', 'https://app.example/other'],
+                'allowIntrospection' => true,
+                'lastUsedAt' => new DateTimeImmutable('2026-02-03 04:05:06 UTC'),
+            ],
+        );
+        // Two people, one with two tokens; a revoked one, an expired one, a service's: none of them counts.
+        $this->storeToken($client, '1');
+        $this->storeToken($client, '1', expires: null);
+        $this->storeToken($client, '2');
+        $this->storeToken($client, '3', revoked: '2026-01-05 00:00:00');
+        $this->storeToken($client, '4', expires: '2000-01-01 00:00:00');
+        $this->storeToken($client, 'svc', 'client');
+        $other = $this->storeClient('Other');
+        $this->storeToken($other, '9');
+
+        $html = $this->openAsAdmin($this->viewPath($client));
+
+        $this->assertSame(2, $this->viewVariable('connectedPeople'));
+        $this->assertSame($client->id, $this->viewVariable('client')->id);
+        $this->assertStringContainsString('<title>Reports &lt;b&gt;&amp;</title>', $html);
+        $this->assertStringContainsString('<h1>Reports &lt;b&gt;&amp;</h1>', $html);
+        $this->assertStringNotContainsString('<b>', $html);
+        $this->assertSame($client->clientId, $this->inputValue($html, 'oauth-client-id'));
+        $text = trim((string)preg_replace('/\s+/', ' ', strip_tags($html)));
+        foreach (
+            [
+                'Manual', 'Confidential', 'Web', 'authorization_code', 'refresh_token',
+                'https://app.example/cb', 'https://app.example/other', 'api', 'content:read',
+                '2026-01-02 03:04 UTC', '2026-02-03 04:05 UTC', 'Active',
+            ] as $expected
+        ) {
+            $this->assertStringContainsString($expected, $text);
+        }
+        $this->assertStringNotContainsString('Any scope', $text);
+        $this->assertSame('2', trim(self::elements($html, '//*[@id="oauth-connected-people"]')[0]->textContent));
+        $this->assertCount(0, self::elements($html, '//*[@id="oauth-revoked-at"]'));
+        $this->assertStringNotContainsString('<script', $html);
+        $this->assertStringNotContainsString('a-secret', $html);
+        $this->assertStringNotContainsString(hash('sha256', 'a-secret'), $html);
+
+        // Any scope, never used, revoked.
+        $revoked = $this->storeClient('Gone', more: [
+            'revokedAt' => new DateTimeImmutable('2026-03-04 05:06:07 UTC'),
+        ]);
+        $html = $this->openAsAdmin($this->viewPath($revoked));
+        $this->assertSame(0, $this->viewVariable('connectedPeople'));
+        $text = trim((string)preg_replace('/\s+/', ' ', strip_tags($html)));
+        $this->assertStringContainsString('Any scope', $text);
+        $this->assertStringContainsString('Never', $text);
+        $this->assertStringContainsString('Revoked', $text);
+        $this->assertStringContainsString(
+            '2026-03-04 05:06 UTC',
+            self::elements($html, '//*[@id="oauth-revoked-at"]')[0]->textContent,
+        );
+    }
+
+    public function testButtonsDependOnTheClient(): void
+    {
+        $this->enableAdminForAdministrators();
+        $this->signIn();
+        $cases = [
+            'manual confidential' => [$this->storeClient('A'), ['edit', 'secret', 'revoke'], [true, true, true, false]],
+            'manual public' => [
+                $this->storeClient('B', confidential: false),
+                ['edit', 'revoke'],
+                [true, false, true, false],
+            ],
+            'dynamic' => [
+                $this->storeClient('C', ClientType::Dynamic),
+                ['revoke'],
+                [false, false, true, false],
+            ],
+            'metadata document' => [
+                $this->storeClient('D', ClientType::MetadataDocument, false, more: [
+                    'clientId' => 'https://app.example/client.json',
+                ]),
+                ['sessions'],
+                [false, false, false, true],
+            ],
+            'revoked' => [
+                $this->storeClient('E', more: ['revokedAt' => new DateTimeImmutable('2026-03-04 05:06:07 UTC')]),
+                [],
+                [false, false, false, false],
+            ],
+            'revoked metadata document' => [
+                $this->storeClient('F', ClientType::MetadataDocument, false, more: [
+                    'clientId' => 'https://app.example/other.json',
+                    'revokedAt' => new DateTimeImmutable('2026-03-04 05:06:07 UTC'),
+                ]),
+                [],
+                [false, false, false, false],
+            ],
+        ];
+        foreach ($cases as $label => [$client, $buttons, $flags]) {
+            $this->get($this->viewPath($client));
+            $this->assertResponseOk($label);
+            $html = $this->body();
+            $this->assertSame($buttons, $this->buttonsOf($html, $client), $label);
+            $this->assertSame(
+                $flags,
+                [
+                    $this->viewVariable('canEdit'),
+                    $this->viewVariable('canRegenerate'),
+                    $this->viewVariable('canRevoke'),
+                    $this->viewVariable('canEndSessions'),
+                ],
+                $label,
+            );
+            $isMetadata = $client->type === ClientType::MetadataDocument;
+            $this->assertSame(
+                $isMetadata,
+                str_contains($html, 'cimd.allowedHosts') && str_contains($html, 'cimd.enabled'),
+                $label,
+            );
+            if ($isMetadata) {
+                $this->assertStringContainsString('bin/cake oauth client revoke', $html, $label);
+            }
+        }
+    }
+
+    public function testNotAUuidOrUnknownIs404(): void
+    {
+        $this->enableAdminForAdministrators();
+        Router::reload();
+        (new OAuthServerPlugin())->routes(Router::createRouteBuilder('/'));
+        // A client page without a UUID does not even route: the controller never sees the id.
+        foreach (['/not-a-uuid', '/1', '/' . self::CLIENT_ID . 'x'] as $id) {
+            foreach (['', '/edit'] as $suffix) {
+                try {
+                    Router::getRouteCollection()->parseRequest(new ServerRequest([
+                        'url' => '/oauth/admin/clients' . $id . $suffix,
+                        'environment' => ['REQUEST_METHOD' => 'GET'],
+                    ]));
+                    $this->fail('Routed: ' . $id . $suffix);
+                } catch (MissingRouteException) {
+                    // Expected.
+                }
+            }
+        }
+
+        // A UUID nobody has is a 404 on the page and the form, GET and POST, with the admin headers.
+        $this->signIn();
+        $this->enableCsrfToken();
+        foreach (['/' . self::CLIENT_ID, '/' . strtoupper(self::CLIENT_ID)] as $id) {
+            foreach (['', '/edit'] as $suffix) {
+                $this->get('/oauth/admin/clients' . $id . $suffix);
+                $this->assertResponseCode(404, $id . $suffix);
+                $this->assertAdminHeaders($id . $suffix);
+            }
+            $this->post('/oauth/admin/clients' . $id . '/edit', ['name' => 'x']);
+            $this->assertResponseCode(404);
+        }
+    }
+
+    public function testTheEditFormIsPrefilled(): void
+    {
+        $client = $this->storeClient('Reports', scopes: ['api', 'content:read'], more: [
+            'redirectUris' => ['https://app.example/cb', 'https://app.example/other'],
+            'allowIntrospection' => true,
+        ]);
+
+        $html = $this->openAsAdmin($this->viewPath($client, '/edit'));
+
+        $this->assertResponseContains('<title>Edit Reports</title>');
+        $this->assertSame($this->viewPath($client, '/edit'), self::elements($html, '//form')[0]->getAttribute('action'));
+        $this->assertSame('Reports', $this->inputValue($html, 'oauth-name'));
+        $this->assertSame(['https://app.example/cb', 'https://app.example/other', ''], self::uriValues($html));
+        $this->assertChecked($html, '//input[@name="scopes_mode" and @value="some"]');
+        $this->assertChecked($html, '//input[@name="scopes[]" and @value="api"]');
+        $this->assertChecked($html, '//input[@name="scopes[]" and @value="content:read"]');
+        $this->assertChecked($html, '//input[@name="scopes[]" and @value="content:write"]', false);
+        $this->assertChecked($html, '//input[@id="oauth-introspection"]');
+        $this->assertCount(0, self::elements($html, '//input[@name="kind"]'));
+        $this->assertStringContainsString('Web application with a server', $html);
+        $this->assertSame(['Save changes'], array_map(
+            fn(DOMElement $button): string => trim($button->textContent),
+            self::elements($html, '//form//button[not(@name)]'),
+        ));
+
+        // A client of any scope.
+        $any = $this->storeClient('Anything');
+        $html = $this->openAsAdmin($this->viewPath($any, '/edit'));
+        $this->assertChecked($html, '//input[@name="scopes_mode" and @value="any"]');
+        $this->assertChecked($html, '//input[@id="oauth-introspection"]', false);
+    }
+
+    /**
+     * @return array<string, array{bool, list<string>, \CakeDC\OAuth\Server\Client\ApplicationType, string, bool, bool}>
+     */
+    public static function editableKinds(): array
+    {
+        $codeGrants = [GrantType::AUTHORIZATION_CODE, GrantType::REFRESH_TOKEN];
+
+        return [
+            'web' => [true, $codeGrants, ApplicationType::Web, 'Web application with a server', true, true],
+            'browser' => [false, $codeGrants, ApplicationType::Web, 'Browser application', true, false],
+            'native' => [false, $codeGrants, ApplicationType::Native, 'Mobile or desktop application', true, false],
+            'service' => [
+                true,
+                [GrantType::CLIENT_CREDENTIALS],
+                ApplicationType::Web,
+                'Service without a user',
+                false,
+                true,
+            ],
+        ];
+    }
+
+    /**
+     * @param bool $confidential Whether the client has a secret.
+     * @param list<string> $grants Its grant types.
+     * @param \CakeDC\OAuth\Server\Client\ApplicationType $application Its application type.
+     * @param string $label The kind the form shows.
+     * @param bool $uris Whether the form has redirect URI inputs.
+     * @param bool $introspection Whether the form offers introspection.
+     * @return void
+     */
+    #[DataProvider('editableKinds')]
+    public function testTheEditFormShowsTheKindAsText(
+        bool $confidential,
+        array $grants,
+        ApplicationType $application,
+        string $label,
+        bool $uris,
+        bool $introspection,
+    ): void {
+        $client = $this->storeClient('Kind', confidential: $confidential, grantTypes: $grants, applicationType: $application);
+
+        $html = $this->openAsAdmin($this->viewPath($client, '/edit'));
+
+        $this->assertStringContainsString($label, $html);
+        $this->assertCount(0, self::elements($html, '//input[@name="kind"]'));
+        $this->assertSame($uris, self::uriValues($html) !== []);
+        $this->assertSame($introspection, self::elements($html, '//input[@name="introspection"]') !== []);
+    }
+
+    public function testEditChangesTheManualSettings(): void
+    {
+        $client = $this->storeClient('Old', scopes: null);
+        $this->enableAdminForAdministrators();
+        $this->signIn();
+        $this->enableCsrfToken();
+
+        // Whatever else the form carries is ignored.
+        $this->post($this->viewPath($client, '/edit'), [
+            'name' => '  New name ',
+            'redirect_uris' => ['https://new.example/cb', '', 'https://new.example/two'],
+            'scopes_mode' => 'some',
+            'scopes' => ['api', 'content:read'],
+            'introspection' => '1',
+            'kind' => 'service',
+            'grant_types' => ['client_credentials'],
+            'grantTypes' => ['client_credentials'],
+            'application_type' => 'native',
+            'confidential' => '0',
+            'type' => 'dynamic',
+            'client_id' => 'forged',
+            'secret' => 'forged',
+        ]);
+
+        $this->assertResponseCode(303);
+        $this->assertRedirectEquals('/oauth/admin/clients/' . $client->id);
+        $this->assertAdminHeaders('the redirect');
+        $stored = (new OrmStorage())->findClientById($client->id);
+        $this->assertInstanceOf(Client::class, $stored);
+        $this->assertSame('New name', $stored->name);
+        $this->assertSame(['https://new.example/cb', 'https://new.example/two'], $stored->redirectUris);
+        $this->assertSame(['api', 'content:read'], $stored->scopes);
+        $this->assertTrue($stored->allowIntrospection);
+        $this->assertSame(ClientType::Registered, $stored->type);
+        $this->assertSame($client->grantTypes, $stored->grantTypes);
+        $this->assertSame(ApplicationType::Web, $stored->applicationType);
+        $this->assertSame(ClientAuthMethod::SecretBasic, $stored->authMethod);
+        $this->assertSame($client->secretHash, $stored->secretHash);
+        $this->assertSame($client->clientId, $stored->clientId);
+        $this->assertEquals($client->createdAt, $stored->createdAt);
+
+        // Back to any scope and no introspection.
+        $this->post($this->viewPath($client, '/edit'), [
+            'name' => 'New name',
+            'redirect_uris' => ['https://new.example/cb'],
+            'scopes_mode' => 'any',
+            'scopes' => ['api'],
+        ]);
+
+        $this->assertResponseCode(303);
+        $stored = (new OrmStorage())->findClientById($client->id);
+        $this->assertInstanceOf(Client::class, $stored);
+        $this->assertNull($stored->scopes);
+        $this->assertFalse($stored->allowIntrospection);
+    }
+
+    public function testEditShowsFieldErrors(): void
+    {
+        $client = $this->storeClient('Old', scopes: ['api']);
+        $this->enableAdminForAdministrators();
+        $this->signIn();
+        $this->enableCsrfToken();
+
+        $this->post($this->viewPath($client, '/edit'), [
+            'name' => '',
+            'redirect_uris' => ['https://good.example/cb', 'http://bad.example/cb'],
+            'scopes_mode' => 'some',
+            'scopes' => ['api', 'content:read'],
+            'introspection' => '1',
+        ]);
+
+        $this->assertResponseOk();
+        $this->assertAdminHeaders('a field error');
+        $html = $this->body();
+        $this->assertSame(
+            'The name must have 1 to 255 visible characters, without control or invisible characters.',
+            $this->errorNextTo($html, 'oauth-name'),
+        );
+        $this->assertNull($this->errorNextTo($html, 'oauth-redirect-uri-1'));
+
+        $this->post($this->viewPath($client, '/edit'), [
+            'name' => 'Fine',
+            'redirect_uris' => ['https://good.example/cb', 'http://bad.example/cb'],
+            'scopes_mode' => 'some',
+            'scopes' => ['api', 'content:read'],
+            'introspection' => '1',
+        ]);
+
+        $this->assertResponseOk();
+        $html = $this->body();
+        $this->assertStringContainsString(
+            'http is only allowed for loopback',
+            (string)$this->errorNextTo($html, 'oauth-redirect-uri-1'),
+        );
+        $this->assertNull($this->errorNextTo($html, 'oauth-redirect-uri-0'));
+        $this->assertNull($this->errorNextTo($html, 'oauth-name'));
+        $this->assertSame('Fine', $this->inputValue($html, 'oauth-name'));
+        // What was typed is kept.
+        $this->assertSame(['https://good.example/cb', 'http://bad.example/cb', ''], self::uriValues($html));
+        $this->assertChecked($html, '//input[@name="scopes[]" and @value="content:read"]');
+        $this->assertChecked($html, '//input[@id="oauth-introspection"]');
+        $this->assertCount(0, self::elements($html, '//input[@name="kind"]'));
+        $stored = (new OrmStorage())->findClientById($client->id);
+        $this->assertSame('Old', $stored?->name);
+        $this->assertSame(['api'], $stored?->scopes);
+        $this->assertSame(['https://app.example/cb'], $stored?->redirectUris);
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>}>
+     */
+    public static function malformedUris(): array
+    {
+        return [
+            'a string' => [['redirect_uris' => 'https://app.example/cb']],
+            'nested arrays' => [['redirect_uris' => [['https://app.example/cb']]]],
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $form The wrong part of the form.
+     * @return void
+     */
+    #[DataProvider('malformedUris')]
+    public function testMalformedUriInputIsAFieldError(array $form): void
+    {
+        $client = $this->storeClient('Old');
+        $this->enableAdminForAdministrators();
+        $this->signIn();
+        $this->enableCsrfToken();
+
+        $this->post($this->viewPath($client, '/edit'), ['name' => 'Changed'] + $form);
+
+        $this->assertResponseOk();
+        $html = $this->body();
+        $this->assertNotNull($this->errorNextTo($html, 'oauth-redirect-uris'));
+        $this->assertSame('Changed', $this->inputValue($html, 'oauth-name'));
+        $stored = (new OrmStorage())->findClientById($client->id);
+        $this->assertSame('Old', $stored?->name);
+        $this->assertSame(['https://app.example/cb'], $stored?->redirectUris);
+    }
+
+    public function testDynamicMetadataAndRevokedClientsCannotBeEdited(): void
+    {
+        $revokedAt = new DateTimeImmutable('2026-03-04 05:06:07 UTC');
+        $clients = [
+            'dynamic' => $this->storeClient('Dyn', ClientType::Dynamic, false),
+            'metadata' => $this->storeClient('Meta', ClientType::MetadataDocument, false, more: [
+                'clientId' => 'https://app.example/meta.json',
+            ]),
+            'revoked' => $this->storeClient('Revoked', more: ['revokedAt' => $revokedAt]),
+        ];
+        $this->enableAdminForAdministrators();
+        $this->signIn();
+        $this->enableCsrfToken();
+
+        foreach ($clients as $label => $client) {
+            $this->get($this->viewPath($client, '/edit'));
+            $this->assertResponseCode(404, $label);
+            $this->assertAdminHeaders($label . ' GET');
+            $this->post($this->viewPath($client, '/edit'), [
+                'name' => 'Changed',
+                'redirect_uris' => ['https://changed.example/cb'],
+                'scopes_mode' => 'any',
+            ]);
+            $this->assertResponseCode(404, $label);
+            $this->assertAdminHeaders($label . ' POST');
+            $stored = (new OrmStorage())->findClientById($client->id);
+            $this->assertEquals($client, $stored, $label);
+        }
+    }
+
+    public function testStoredScopesThatAreNoLongerConfiguredAreListedAndRemovedBySaving(): void
+    {
+        $client = $this->storeClient('Old', scopes: ['api', 'legacy:old']);
+
+        $html = $this->openAsAdmin($this->viewPath($client, '/edit'));
+
+        $this->assertChecked($html, '//input[@name="scopes[]" and @value="api"]');
+        $this->assertCount(0, self::elements($html, '//input[@name="scopes[]" and @value="legacy:old"]'));
+        $removed = self::elements($html, '//*[@id="oauth-removed-scopes"]');
+        $this->assertCount(1, $removed);
+        $this->assertStringContainsString('legacy:old', $removed[0]->textContent);
+        $this->assertStringContainsString('Saving removes them', $removed[0]->textContent);
+        // A configured scope is not in the note.
+        $this->assertStringNotContainsString('api', $removed[0]->textContent);
+
+        $this->enableCsrfToken();
+        $this->post($this->viewPath($client, '/edit'), [
+            'name' => 'Old',
+            'redirect_uris' => ['https://app.example/cb'],
+            'scopes_mode' => 'some',
+            'scopes' => ['api'],
+        ]);
+
+        $this->assertResponseCode(303);
+        $this->assertSame(['api'], (new OrmStorage())->findClientById($client->id)?->scopes);
+
+        // Without any configured scope chosen, "only these" is an error, and the client stays as it was.
+        $other = $this->storeClient('Other', scopes: ['legacy:old']);
+        $this->post($this->viewPath($other, '/edit'), [
+            'name' => 'Other',
+            'redirect_uris' => ['https://app.example/cb'],
+            'scopes_mode' => 'some',
+        ]);
+        $this->assertResponseOk();
+        $this->assertNotNull($this->errorNextTo($this->body(), 'oauth-scopes'));
+        $this->assertStringContainsString('legacy:old', $this->body());
+        $this->assertSame(['legacy:old'], (new OrmStorage())->findClientById($other->id)?->scopes);
+    }
+
+    public function testAddAnotherUriOnTheEditFormSavesNothing(): void
+    {
+        $client = $this->storeClient('Old');
+        $this->enableAdminForAdministrators();
+        $this->signIn();
+        $this->enableCsrfToken();
+
+        $this->post($this->viewPath($client, '/edit'), [
+            'name' => 'Typing',
+            'redirect_uris' => ['https://app.example/cb', ''],
+            'more' => '1',
+        ]);
+
+        $this->assertResponseOk();
+        $html = $this->body();
+        $this->assertSame(['https://app.example/cb', '', ''], self::uriValues($html));
+        $this->assertSame('Typing', $this->inputValue($html, 'oauth-name'));
+        $this->assertCount(0, self::elements($html, '//*[contains(@class, "oauth-field-error")]'));
+        $this->assertSame('Old', (new OrmStorage())->findClientById($client->id)?->name);
+    }
+
+    public function testEditingLogsAndEvents(): void
+    {
+        $events = [];
+        EventManager::instance()->on(
+            'OAuthServer.clientUpdated',
+            function (EventInterface $event) use (&$events): void {
+                $events[] = $event;
+            },
+        );
+        $client = $this->storeClient('Old');
+        $this->enableAdminForAdministrators();
+        $this->signIn();
+        $this->enableCsrfToken();
+
+        // A refused edit logs and dispatches nothing.
+        $this->post($this->viewPath($client, '/edit'), ['name' => '', 'redirect_uris' => ['https://app.example/cb']]);
+        $this->assertResponseOk();
+        $this->assertSame([], $events);
+        $this->assertStringNotContainsString('updated the OAuth client', $this->logged());
+
+        $this->post($this->viewPath($client, '/edit'), [
+            'name' => 'New',
+            'redirect_uris' => ['https://app.example/cb'],
+            'scopes_mode' => 'any',
+        ]);
+
+        $this->assertResponseCode(303);
+        $this->assertCount(1, $events);
+        $updated = $events[0]->getData('event');
+        $this->assertInstanceOf(ClientUpdated::class, $updated);
+        $this->assertSame('New', $updated->client->name);
+        $this->assertSame('Old', $updated->previous->name);
+        $this->assertStringContainsString(
+            'The administrator 1 updated the OAuth client ' . $client->clientId,
+            $this->logged(),
+        );
+        $this->assertStringNotContainsString('a-secret', $this->logged());
+        $this->assertStringNotContainsString((string)$client->secretHash, $this->logged());
+
+        // The client page says it once.
+        $this->keepSession();
+        $this->get($this->viewPath($client));
+        $this->assertResponseOk();
+        $this->assertResponseContains('The changes were saved.');
+        $this->keepSession();
+        $this->get($this->viewPath($client));
+        $this->assertResponseNotContains('The changes were saved.');
     }
 }
