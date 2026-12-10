@@ -287,7 +287,8 @@ class DocsTest extends TestCase
     public function testChangelogHasTheStableRelease(): void
     {
         // This line first, then the history of the CakePHP 5 one.
-        $this->assertMatchesRegularExpression('/\A# Changelog\n\n## 1\.1\.0 \((unreleased|\d{4}-\d{2}-\d{2})\)$/m', $this->changelog());
+        $this->assertMatchesRegularExpression('/\A# Changelog\n\n## 1\.2\.0 \((unreleased|\d{4}-\d{2}-\d{2})\)$/m', $this->changelog());
+        $this->assertMatchesRegularExpression('/^## 1\.1\.0 \((unreleased|\d{4}-\d{2}-\d{2})\)$/m', $this->changelog());
         $this->assertMatchesRegularExpression('/^## 2\.0\.0 \((unreleased|\d{4}-\d{2}-\d{2})\)$/m', $this->changelog());
         $this->assertMatchesRegularExpression('/^## 1\.0\.0 \((unreleased|\d{4}-\d{2}-\d{2})\)$/m', $this->changelog());
         $this->assertMatchesRegularExpression('/^## 1\.0\.0-beta1 \(\d{4}-\d{2}-\d{2}\)$/m', $this->changelog());

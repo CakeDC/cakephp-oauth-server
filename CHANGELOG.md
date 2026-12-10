@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.2.0 (unreleased)
+
+The CakePHP 4 release of 2.1.0: client administration in the browser, and the matching commands. Nothing changes for
+an application that does not enable it: the new setting is off by default, no route is added and the existing commands
+behave as before.
+
+- Everything in 2.1.0, with the same settings, route names, commands, events, templates and translations: the admin
+  pages below `<routePrefix>/admin/clients` behind `OAuthServer.admin`, the commands `oauth client edit` and
+  `oauth client secret`, and `oauth client revoke` through the core. See `docs/admin.md`.
+- Requires `cakedc/oauth-server` ^1.3. The other requirements are those of 1.1.0.
+- The admin routes can be connected any number of times in one process, as the other routes of the plugin since
+  1.1.0. A name your application already uses stays with it.
+- `docs/admin.md` shows the setup with `cakedc/users` 11, where `bin/cake users add_superuser` gives the role
+  `superuser`, and with `cakephp/authorization` 2.
+
 ## 1.1.0 (2026-12-08)
 
 The CakePHP 4 release of 2.0.0. From now on 1.x is the plugin for CakePHP 4 and 2.x the one for CakePHP 5, as in
