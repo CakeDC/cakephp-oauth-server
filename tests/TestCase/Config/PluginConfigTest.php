@@ -287,6 +287,38 @@ class PluginConfigTest extends TestCase
         (new PluginConfig(['connections' => ['layout' => 1]]))->connectionsLayout();
     }
 
+    public function testAdminIsOffByDefault(): void
+    {
+        $this->assertSame(
+            ['enabled' => false, 'canManage' => null, 'layout' => null],
+            (new PluginConfig([]))->admin(),
+        );
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>, string}>
+     */
+    public static function badAdminSettings(): array
+    {
+        return [
+            'unknown key' => [['typo' => 1], 'OAuthServer.admin.typo'],
+            'enabled not bool' => [['enabled' => 'yes'], 'OAuthServer.admin.enabled'],
+            'canManage not callable' => [['canManage' => 'not callable'], 'OAuthServer.admin.canManage'],
+            'layout not a name' => [['layout' => 3], 'OAuthServer.admin.layout'],
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $admin
+     */
+    #[DataProvider('badAdminSettings')]
+    public function testAdminRejectsAnUnknownKeyAndWrongTypes(array $admin, string $expected): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage($expected);
+        (new PluginConfig(['admin' => $admin]))->validatePluginSettings();
+    }
+
     public function testCimdRateLimitPassesThroughToTheCore(): void
     {
         $config = new PluginConfig([

@@ -289,6 +289,35 @@ class CommandsTest extends TestCase
         $this->assertOutputNotContains(str_repeat('s', 40));
     }
 
+    public function testCheckReportsTheAdminPagesOff(): void
+    {
+        $this->exec('oauth check');
+
+        $this->assertOutputContains('[PASS] Admin pages');
+        $this->assertOutputContains('disabled');
+    }
+
+    public function testCheckFailsWhenTheAdminPagesHaveNoCanManage(): void
+    {
+        Configure::write('OAuthServer.admin', ['enabled' => true]);
+
+        $this->exec('oauth check');
+
+        $this->assertExitError();
+        $this->assertOutputContains('[FAIL] Admin pages');
+        $this->assertOutputContains('OAuthServer.admin.canManage');
+    }
+
+    public function testCheckPassesWithCanManage(): void
+    {
+        Configure::write('OAuthServer.admin', ['enabled' => true, 'canManage' => fn(): bool => true]);
+
+        $this->exec('oauth check');
+
+        $this->assertOutputContains('[PASS] Admin pages');
+        $this->assertOutputContains('/admin/clients');
+    }
+
     public function testCheckFailsOnAnInvalidTokenPrefix(): void
     {
         Configure::write('OAuthServer.tokenPrefix', 'Not Valid!');

@@ -237,6 +237,7 @@ class OAuthCheckCommand extends Command
             },
             'Login URL' => fn(): array => $this->loginUrl($config),
             'Routes' => fn(): array => $this->routes($config),
+            'Admin pages' => fn(): array => $this->adminPages($config),
             'Middleware' => fn(): array => $this->middlewareOrder(),
             'CSRF' => fn(): array => $this->csrf($config),
             'Authenticators' => fn(): array => $this->authenticators(),
@@ -712,6 +713,28 @@ class OAuthCheckCommand extends Command
         }
 
         return str_starts_with($url, '/') && !str_starts_with($url, '//') ? (string)strtok($url, '?') : null;
+    }
+
+    /**
+     * Whether the admin pages are off, or on with the callable that guards them.
+     *
+     * @param \CakeDC\OAuthServer\Config\PluginConfig $config The configuration.
+     * @return array{0: 'pass'|'warn'|'fail', 1: string}
+     */
+    private function adminPages(PluginConfig $config): array
+    {
+        $admin = $config->admin();
+        if (!$admin['enabled']) {
+            return ['pass', 'disabled'];
+        }
+        if ($admin['canManage'] === null) {
+            return [
+                'fail',
+                'enabled without OAuthServer.admin.canManage: set a callable that says who may manage clients',
+            ];
+        }
+
+        return ['pass', 'enabled under ' . $config->lenientRouting()['prefix'] . '/admin/clients'];
     }
 
     /**
