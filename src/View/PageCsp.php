@@ -12,7 +12,7 @@ use CakeDC\OAuthServer\Config\PluginConfig;
  * The Content-Security-Policy of the consent, error, connections and client admin pages when they render in the
  * application's layout.
  *
- * @internal Used by the plugin's controller; not part of the public API.
+ * @internal Used by the plugin's controllers (OAuthController and OAuthClientsController); not part of the public API.
  */
 final class PageCsp
 {

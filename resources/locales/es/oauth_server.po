@@ -219,7 +219,7 @@ msgid "Gets a secret and uses the client credentials grant only, without redirec
 msgstr "Recibe un secreto y solo usa el flujo de credenciales de cliente, sin URI de redirección. También necesita el ajuste OAuthServer.userProvider.forClient, descrito en docs/users.md del plugin."
 
 msgid "Kind of application"
-msgstr "Tipo de aplicación"
+msgstr "Clase de aplicación"
 
 msgid "Scopes"
 msgstr "Permisos (scopes)"

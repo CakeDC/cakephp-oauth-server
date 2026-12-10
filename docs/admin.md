@@ -50,54 +50,107 @@ person: reloaded from the users table, as `userProvider.canAuthorize` receives i
 
 ### With cakedc/users
 
-`canManage` is the role check of the example above. Mirror it in the RBAC rules, because the plugin does not open
-the controller for you ([cakedc-users](cakedc-users.md#using-rbac-to-decide-who-may-authorize) shows where the
-rules live). The rule for `OAuthClients` is the essential part:
+`bin/cake users add_superuser` creates a user with the role `admin` and `is_superuser` set to true (cakedc/users
+has no `superuser` role). Such a user already gets past the authorization of cakedc/users on every page: its
+`SuperuserPolicy` lets anyone with `is_superuser` through, and the default rules of
+`vendor/cakedc/users/config/permissions.php` let the role `admin` reach every plugin and controller. When your
+superusers are the people who manage clients, a `canManage` that checks the same flag is all you add:
 
 ```php
-// config/permissions.php
+'canManage' => fn ($identity, \Cake\Http\ServerRequest $request): bool
+    => $identity !== null && (bool)($identity['is_superuser'] ?? false),
+```
+
+A rule for `OAuthClients` is essential when people of another role manage clients, or when your
+`config/permissions.php` no longer has the default rule that opens everything to `admin`. Without it, cakedc/auth
+refuses the pages before `canManage` runs, because the plugin does not open the controller for you
+([cakedc-users](cakedc-users.md#using-rbac-to-decide-who-may-authorize) shows where the rules live).
+
+Add the rule to the rules your application already has. Your `config/permissions.php` replaces the defaults of
+cakedc/users as a whole, so a file that returns only this rule also locks everybody out of the login, the logout and
+every other page. If you have no such file yet, copy `vendor/cakedc/users/config/permissions.php` to
+`config/permissions.php` and add the rule at the top of its list, with the role of the people who manage clients
+(`manager` in this example):
+
+```php
+// config/permissions.php, copied from vendor/cakedc/users/config/permissions.php
 return [
     'CakeDC/Auth.permissions' => [
+        // The client admin pages, for the role that manages them.
         [
-            'role' => 'admin',
+            'role' => 'manager',
             'plugin' => 'CakeDC/OAuthServer',
             'controller' => 'OAuthClients',
             'action' => '*',
         ],
-        // ... your rules
+        // ... the rules of the copied file, unchanged
     ],
 ];
 ```
 
+Then check the same role in `canManage`, so that both checks let in the same people:
+
+```php
+'canManage' => fn ($identity, \Cake\Http\ServerRequest $request): bool
+    => $identity !== null && ($identity['role'] ?? null) === 'manager',
+```
+
 In the plug and play mode the plugin's `RbacPermissionsProvider` already puts `OAuthServer::rbacPermissions()` in
 front of your file's rules. Only with a `permissions_provider_class` of your own do you wrap your rules in
-`array_merge(OAuthServer::rbacPermissions(), [...])`, as in [cakedc-users](cakedc-users.md). Without a rule for
-`OAuthClients`, cakedc/auth refuses the pages before `canManage` runs.
+`array_merge(OAuthServer::rbacPermissions(), [...])`, as in [cakedc-users](cakedc-users.md).
 
 ### With cakephp/authorization
 
 The controller never skips the authorization check, so with `requireAuthorizationCheck` your application has to
 authorize the request. A request policy does it. It needs `RequestAuthorizationMiddleware` after
-`AuthorizationMiddleware`, and the policy registered in the authorization service's resolver for
-`ServerRequest::class`:
+`AuthorizationMiddleware`, and the policy registered for `ServerRequest::class` in the authorization service's
+resolver.
+
+Keep the resolver your application already has and put the request policy next to it in a `ResolverCollection`.
+Returning a lone `MapResolver` instead would replace your resolver, and an application that uses `OrmResolver`
+would lose the policies of its entities and tables:
 
 ```php
 // src/Application.php
-use Authorization\AuthorizationService;
-use Authorization\Middleware\RequestAuthorizationMiddleware;
-use Authorization\Policy\MapResolver;
-use Cake\Http\ServerRequest;
 use App\Policy\RequestPolicy;
-
-// in middleware(), after AuthorizationMiddleware:
-$middlewareQueue->add(new RequestAuthorizationMiddleware());
+use Authorization\AuthorizationService;
+use Authorization\Policy\MapResolver;
+use Authorization\Policy\OrmResolver;
+use Authorization\Policy\ResolverCollection;
+use Cake\Http\ServerRequest;
 
 // in getAuthorizationService():
-return new AuthorizationService(new MapResolver([ServerRequest::class => new RequestPolicy()]));
+return new AuthorizationService(new ResolverCollection([
+    new MapResolver([ServerRequest::class => new RequestPolicy()]),
+    // the resolver you already had
+    new OrmResolver(),
+]));
 ```
 
-Add the condition for the `OAuthClients` controller to the request policy your application already has, and leave
-the rest of it as it is:
+`RequestAuthorizationMiddleware` added to the whole queue asks the request policy about every route of your
+application, so the policy has to answer for all of them. If you only want it for these pages, apply the middleware
+to the `OAuthClients` controller alone, as the plugin's test application does:
+
+```php
+// src/Application.php, in middleware(), after AuthorizationMiddleware
+use Authorization\Middleware\RequestAuthorizationMiddleware;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
+use Psr\Http\Server\RequestHandlerInterface;
+
+$middlewareQueue->add(function (ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface {
+    $params = (array)$request->getAttribute('params');
+    if (($params['plugin'] ?? null) === 'CakeDC/OAuthServer' && ($params['controller'] ?? null) === 'OAuthClients') {
+        return (new RequestAuthorizationMiddleware())->process($request, $handler);
+    }
+
+    return $handler->handle($request);
+});
+```
+
+With the middleware on the whole queue, add the condition for the `OAuthClients` controller to the request policy
+your application already has, and leave the rest of it as it is. With the middleware on these pages only, that
+condition is all the policy needs:
 
 ```php
 // src/Policy/RequestPolicy.php
