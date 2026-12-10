@@ -321,7 +321,7 @@ msgid "Application type"
 msgstr "Tipo de aplicación"
 
 msgid "Grant types"
-msgstr "Tipos de concesión"
+msgstr "Flujos permitidos"
 
 msgid "Connected people"
 msgstr "Personas conectadas"

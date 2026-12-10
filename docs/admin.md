@@ -44,21 +44,20 @@ Two checks protect the pages, and both have to pass.
    or throws, the answer is 403. A throw or a non-bool result is also logged on the `oauth` scope, because it is a
    mistake to fix.
 
-The `identity` argument is the signed-in person as your authentication gives it (with cakedc/users, the
-authenticated user with its `role`).
+The `identity` argument is the `identity` of the `ResourceOwner` that the user provider builds for the signed-in
+person: reloaded from the users table, as `userProvider.canAuthorize` receives it. With the plugin's
+`OrmUserProvider` it is an `Authentication\Identity`, so `$identity['role']` works.
 
 ### With cakedc/users
 
 `canManage` is the role check of the example above. Mirror it in the RBAC rules, because the plugin does not open
 the controller for you ([cakedc-users](cakedc-users.md#using-rbac-to-decide-who-may-authorize) shows where the
-rules live):
+rules live). The rule for `OAuthClients` is the essential part:
 
 ```php
 // config/permissions.php
-use CakeDC\OAuthServer\OAuthServer;
-
 return [
-    'CakeDC/Auth.permissions' => array_merge(OAuthServer::rbacPermissions(), [
+    'CakeDC/Auth.permissions' => [
         [
             'role' => 'admin',
             'plugin' => 'CakeDC/OAuthServer',
@@ -66,46 +65,67 @@ return [
             'action' => '*',
         ],
         // ... your rules
-    ]),
+    ],
 ];
 ```
 
-Without a rule for `OAuthClients`, cakedc/auth refuses the pages before `canManage` runs. If you keep your own
-`permissions_provider_class`, add the same rule there.
+In the plug and play mode the plugin's `RbacPermissionsProvider` already puts `OAuthServer::rbacPermissions()` in
+front of your file's rules. Only with a `permissions_provider_class` of your own do you wrap your rules in
+`array_merge(OAuthServer::rbacPermissions(), [...])`, as in [cakedc-users](cakedc-users.md). Without a rule for
+`OAuthClients`, cakedc/auth refuses the pages before `canManage` runs.
 
 ### With cakephp/authorization
 
-The controller never skips the authorization check, so with `requireAuthorizationCheck` the request has to be
-authorized by your application. A request policy does it, with the same role test as `canManage`:
+The controller never skips the authorization check, so with `requireAuthorizationCheck` your application has to
+authorize the request. A request policy does it. It needs `RequestAuthorizationMiddleware` after
+`AuthorizationMiddleware`, and the policy registered in the authorization service's resolver for
+`ServerRequest::class`:
 
 ```php
-// src/Policy/OAuthAdminRequestPolicy.php
-namespace App\Policy;
+// src/Application.php
+use Authorization\AuthorizationService;
+use Authorization\Middleware\RequestAuthorizationMiddleware;
+use Authorization\Policy\MapResolver;
+use Cake\Http\ServerRequest;
+use App\Policy\RequestPolicy;
 
+// in middleware(), after AuthorizationMiddleware:
+$middlewareQueue->add(new RequestAuthorizationMiddleware());
+
+// in getAuthorizationService():
+return new AuthorizationService(new MapResolver([ServerRequest::class => new RequestPolicy()]));
+```
+
+Add the condition for the `OAuthClients` controller to the request policy your application already has, and leave
+the rest of it as it is:
+
+```php
+// src/Policy/RequestPolicy.php
+use Authorization\IdentityInterface;
 use Authorization\Policy\RequestPolicyInterface;
 use Authorization\Policy\ResultInterface;
 use Cake\Http\ServerRequest;
-use Authorization\IdentityInterface;
 
-class OAuthAdminRequestPolicy implements RequestPolicyInterface
+class RequestPolicy implements RequestPolicyInterface
 {
     public function canAccess(?IdentityInterface $identity, ServerRequest $request): bool|ResultInterface
     {
-        if ($request->getParam('plugin') !== 'CakeDC/OAuthServer' || $request->getParam('controller') !== 'OAuthClients') {
-            return false;
+        if (
+            $request->getParam('plugin') === 'CakeDC/OAuthServer'
+            && $request->getParam('controller') === 'OAuthClients'
+        ) {
+            // Nobody signed in: let the controller send them to the login.
+            return $identity === null || ($identity->getOriginalData()['role'] ?? null) === 'admin';
         }
 
-        return $identity !== null && ($identity->getOriginalData()['role'] ?? null) === 'admin';
+        // ... the rules of your application for everything else
     }
 }
 ```
 
-Return `true` for every other request in your own request policy, as you do today. Then `canManage` can reuse the
-same test:
-
-```php
-'canManage' => fn ($identity, $request): bool => $identity !== null && ($identity['role'] ?? null) === 'admin',
-```
+A signed-out visitor has to pass here, because otherwise your unauthorized handler answers before the controller
+can redirect to the login, as it does on the connections page. The controller then checks `canManage` for everyone
+who is signed in, so this policy only needs to keep out people who are not administrators.
 
 The plugin's other endpoints are unaffected: `OAuthController` still marks its own requests as authorized (see
 [installation](installation.md#authorization)).
@@ -114,8 +134,8 @@ The plugin's other endpoints are unaffected: `OAuthController` still marks its o
 
 The pages need CakePHP's CSRF middleware (`CsrfProtectionMiddleware` or `SessionCsrfProtectionMiddleware`) on
 their routes, as in [installation](installation.md#csrf). A change (any request other than GET or HEAD) that did
-not go through it is refused with 403, and the refusal is logged on the `oauth` scope as a warning. `OAuthServer::csrfSkip()` never
-skips an admin path, whatever your `tokenPaths` are.
+not go through it is refused with 403, and the refusal is logged on the `oauth` scope as a warning.
+`OAuthServer::csrfSkip()` never skips an admin path, whatever your `tokenPaths` are.
 
 ## The pages
 
@@ -125,7 +145,7 @@ A client's pages take its internal id, a UUID, not its `client_id`; anything els
 | Route name | Path | What it is |
 | --- | --- | --- |
 | `oauth.admin.clients` | `/admin/clients` | The list |
-| `oauth.admin.clients.add` | `/admin/clients/add` | New client |
+| `oauth.admin.clients.add` | `/admin/clients/new` | New client |
 | `oauth.admin.clients.credentials` | `/admin/clients/credentials` | The credentials, shown once |
 | `oauth.admin.clients.view` | `/admin/clients/{id}` | One client |
 | `oauth.admin.clients.edit` | `/admin/clients/{id}/edit` | Edit a manual client |
