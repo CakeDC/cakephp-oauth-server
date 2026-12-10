@@ -18,6 +18,7 @@ library `cakedc/oauth-server`, whose documentation covers the OAuth side in dept
 | [users](users.md) | `OrmUserProvider`, callbacks, custom providers, the sign-in context |
 | [cakedc-users](cakedc-users.md) | What happens automatically with `CakeDC/Users`, and the manual snippets |
 | [protecting-apis](protecting-apis.md) | The `CakeDC/OAuthServer.Token` authenticator and scope checks |
+| [admin](admin.md) | The optional client admin pages: enabling, who may use them, what each action does |
 | [pages](pages.md) | Overriding templates and layouts, translations |
 | [commands](commands.md) | `oauth client add`, `oauth check` and the rest |
 | [events](events.md) | `OAuthServer.*` events |

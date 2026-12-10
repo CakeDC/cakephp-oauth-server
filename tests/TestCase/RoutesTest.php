@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace CakeDC\OAuthServer\Test\TestCase;
 
+use Cake\Core\Configure;
 use Cake\Http\ServerRequest;
 use Cake\Routing\Router;
 use Cake\TestSuite\IntegrationTestTrait;
@@ -31,8 +32,20 @@ class RoutesTest extends TestCase
 
     protected function tearDown(): void
     {
+        Configure::delete('OAuthServer.admin');
         OAuthServer::reset();
         parent::tearDown();
+    }
+
+    /**
+     * Turns the client admin pages on.
+     *
+     * @return void
+     */
+    private function enableAdmin(): void
+    {
+        Configure::write('OAuthServer.admin', ['enabled' => true, 'canManage' => fn(): bool => true]);
+        OAuthServer::reset();
     }
 
     public function testTwoRequestsInOneTestReachTheEndpoints(): void
@@ -89,5 +102,57 @@ class RoutesTest extends TestCase
         ]));
         $this->assertSame('CakeDC/OAuthServer', $params['plugin']);
         $this->assertSame('token', $params['action']);
+    }
+
+    public function testTwoRequestsInOneTestReachTheAdminPages(): void
+    {
+        $this->enableAdmin();
+        foreach (['first', 'second'] as $request) {
+            $this->get('/oauth/admin/clients');
+
+            // Nobody is signed in: the controller sends the visitor to the login.
+            $this->assertResponseCode(302, $request);
+            $this->assertHeader('Location', '/login?redirect=%2Foauth%2Fadmin%2Fclients', $request);
+        }
+    }
+
+    public function testConnectingTwiceKeepsTheAdminNames(): void
+    {
+        $this->enableAdmin();
+        $plugin = new OAuthServerPlugin();
+        $plugin->routes(Router::createRouteBuilder('/'));
+        $plugin->routes(Router::createRouteBuilder('/'));
+
+        $id = '0b5b2a3e-1f6d-4c1e-9a55-3f1f2a8d4c7e';
+        $this->assertSame('/oauth/admin/clients', Router::url(['_name' => 'oauth.admin.clients']));
+        $this->assertSame('/oauth/admin/clients/new', Router::url(['_name' => 'oauth.admin.clients.add']));
+        $this->assertSame(
+            '/oauth/admin/clients/' . $id . '/revoke',
+            Router::url(['_name' => 'oauth.admin.clients.revoke', 'id' => $id]),
+        );
+    }
+
+    public function testAnAdminNameTheApplicationTookIsLeftToIt(): void
+    {
+        $this->enableAdmin();
+        $builder = Router::createRouteBuilder('/');
+        $builder->connect(
+            '/mine',
+            ['controller' => 'Pages', 'action' => 'login'],
+            ['_name' => 'oauth.admin.clients.view'],
+        );
+
+        (new OAuthServerPlugin())->routes(Router::createRouteBuilder('/'));
+
+        $id = '0b5b2a3e-1f6d-4c1e-9a55-3f1f2a8d4c7e';
+        $this->assertSame('/mine', Router::url(['_name' => 'oauth.admin.clients.view']));
+        $this->assertSame(
+            '/oauth/admin/clients/' . $id . '/edit',
+            Router::url(['_name' => 'oauth.admin.clients.edit', 'id' => $id]),
+        );
+        $params = Router::parseRequest(new ServerRequest(['url' => '/oauth/admin/clients/' . $id]));
+        $this->assertSame('OAuthClients', $params['controller']);
+        $this->assertSame('view', $params['action']);
+        $this->assertSame([$id], $params['pass']);
     }
 }

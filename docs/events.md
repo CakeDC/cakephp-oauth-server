@@ -10,12 +10,19 @@ in an event.
 | `OAuthServer.tokenIssued` | `TokenIssued` | A token is stored: access, refresh or personal |
 | `OAuthServer.tokenRevoked` | `TokenRevoked` | Tokens were revoked (only when at least one changed) |
 | `OAuthServer.consentGranted` | `ConsentGranted` | A person approved a client |
-| `OAuthServer.clientRegistered` | `ClientRegistered` | A client was registered, dynamically or by hand (`oauth client add`) |
+| `OAuthServer.clientRegistered` | `ClientRegistered` | A client was registered, dynamically or by hand (`oauth client add` or the [admin pages](admin.md)) |
+| `OAuthServer.clientUpdated` | `ClientUpdated` | A client registered by hand was edited (`oauth client edit` or the admin pages) |
+| `OAuthServer.clientSecretRegenerated` | `ClientSecretRegenerated` | A client got a new secret (`oauth client secret` or the admin pages). The event never carries the secret; its client has the new hash |
+| `OAuthServer.clientRevoked` | `ClientRevoked` | A client was revoked, with the number of tokens it ended (`oauth client revoke` or the admin pages) |
 | `OAuthServer.refreshTokenReused` | `RefreshTokenReused` | A rotated refresh token was replayed outside the grace window |
 | `OAuthServer.authorizationDenied` | `AuthorizationDenied` | An authorization request was refused (`not_allowed` or `user_denied`) |
 
 The properties of each event, the `reason` values of `TokenRevoked` and when each event fires are in the
 core's [events](https://github.com/CakeDC/oauth-server/blob/1.x/docs/events.md).
+
+"End all sessions" on a metadata document client's admin page revokes its tokens without revoking the client: it
+dispatches `OAuthServer.tokenRevoked` with the reason `client_revoked`, the core's reason for all the tokens of a
+client, and not `OAuthServer.clientRevoked`.
 
 Metadata document clients are created on first use and do not fire `clientRegistered`.
 

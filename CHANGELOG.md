@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.2.0 (2026-12-10)
+
+The CakePHP 4 release of 2.1.0: client administration in the browser, and the matching commands. Nothing changes for
+an application that does not enable it: the new setting is off by default, no route is added and the existing commands
+behave as before.
+
+- Everything in 2.1.0, with the same settings, route names, commands, events, templates and translations: the admin
+  pages below `<routePrefix>/admin/clients` behind `OAuthServer.admin`, the commands `oauth client edit` and
+  `oauth client secret`, and `oauth client revoke` through the core. See `docs/admin.md`.
+- Requires `cakedc/oauth-server` ^1.3. The other requirements are those of 1.1.0.
+- The admin routes can be connected any number of times in one process, as the other routes of the plugin since
+  1.1.0. A name your application already uses stays with it.
+- `docs/admin.md` shows the setup with `cakedc/users` 11, where `bin/cake users add_superuser` gives the role
+  `superuser`, and with `cakephp/authorization` 2.
+
 ## 1.1.0 (2026-12-08)
 
 The CakePHP 4 release of 2.0.0. From now on 1.x is the plugin for CakePHP 4 and 2.x the one for CakePHP 5, as in
@@ -23,6 +38,24 @@ CakePHP 5 application stays on 1.0.1 until it requires `^2.0`.
   or a logger that is not a Cake engine).
 
 The entries below are the history of the 2.x line (CakePHP 5), kept for reference.
+
+## 2.1.0 (2026-12-10)
+
+Client administration in the browser, and the matching commands. Nothing changes for an application that does not
+enable it: the new setting is off by default, no route is added and the existing commands behave as before.
+
+- New admin pages, below `<routePrefix>/admin/clients`, to list, create, edit and revoke clients, regenerate a
+  secret and end all the sessions of a metadata document client. They are off until you set
+  `OAuthServer.admin.enabled` and a `canManage` callable that says who may use them; `oauth check` has an
+  `Admin pages` line for it. See `docs/admin.md`, including what your RBAC or authorization has to allow for the
+  controller `OAuthClients`.
+- New setting `OAuthServer.admin` with `enabled`, `canManage` and `layout`.
+- New commands `oauth client edit` and `oauth client secret`. `oauth client revoke` now goes through the core, as
+  the admin pages do, so it also dispatches `OAuthServer.clientRevoked`.
+- New events `OAuthServer.clientUpdated`, `OAuthServer.clientSecretRegenerated` and `OAuthServer.clientRevoked`.
+  Every change made on the pages is also logged on the `oauth` scope.
+- Spanish translations of the new pages.
+- Requires `cakedc/oauth-server` ^1.3.
 
 ## 2.0.0 (2026-12-08)
 

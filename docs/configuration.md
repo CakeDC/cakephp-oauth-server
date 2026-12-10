@@ -125,6 +125,23 @@ Where anonymous people sign in.
 'connections' => ['enabled' => true, 'layout' => 'default'],
 ```
 
+### `admin`
+
+`OAuthServer.admin` configures the client admin pages, described in [admin](admin.md). They are off by default.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `enabled` | bool | `false` | Connects the pages below `<routePrefix>/admin/clients`; when `false` they answer 404 |
+| `canManage` | callable | none | `callable(identity, request): bool`, checked on every request. Required when `enabled` is `true`; `oauth check` fails without it |
+| `layout` | string, false or null | `null` | Layout of the pages, with the same meaning as `consent.layout` |
+
+```php
+'admin' => [
+    'enabled' => true,
+    'canManage' => fn ($identity, $request): bool => ($identity['role'] ?? null) === 'admin',
+],
+```
+
 ### `rateLimit`
 
 Besides the core's per endpoint limits, the plugin reads `rateLimit.cache`:

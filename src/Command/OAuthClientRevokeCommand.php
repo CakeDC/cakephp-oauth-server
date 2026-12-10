@@ -7,6 +7,7 @@ use Cake\Command\Command;
 use Cake\Console\Arguments;
 use Cake\Console\ConsoleIo;
 use Cake\Console\ConsoleOptionParser;
+use CakeDC\OAuth\Server\Exception\ClientNotEditableException;
 use CakeDC\OAuthServer\OAuthServer;
 
 /**
@@ -44,8 +45,13 @@ class OAuthClientRevokeCommand extends Command
 
             return static::CODE_ERROR;
         }
-        $server->storage()->saveClient($client->withRevokedAt($server->clock()->now()));
-        $count = $server->tokenRevoker()->revokeAllForClient($client);
+        try {
+            $count = $server->clientRegistrar()->revoke($client);
+        } catch (ClientNotEditableException $e) {
+            $io->error($e->getMessage());
+
+            return static::CODE_ERROR;
+        }
         $io->out(sprintf('Revoked the client and %d token(s).', $count));
 
         return static::CODE_SUCCESS;

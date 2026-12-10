@@ -288,6 +288,52 @@ class PluginConfigTest extends TestCase
         (new PluginConfig(['connections' => ['layout' => 1]]))->connectionsLayout();
     }
 
+    public function testAdminIsOffByDefault(): void
+    {
+        $this->assertSame(
+            ['enabled' => false, 'canManage' => null, 'layout' => null],
+            (new PluginConfig([]))->admin(),
+        );
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>, string}>
+     */
+    public static function badAdminSettings(): array
+    {
+        return [
+            'unknown key' => [['typo' => 1], 'OAuthServer.admin.typo'],
+            'enabled not bool' => [['enabled' => 'yes'], 'OAuthServer.admin.enabled'],
+            'canManage not callable' => [['canManage' => 'not callable'], 'OAuthServer.admin.canManage'],
+            'layout not a name' => [['layout' => 3], 'OAuthServer.admin.layout'],
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $admin
+     * @dataProvider badAdminSettings
+     */
+    public function testAdminRejectsAnUnknownKeyAndWrongTypes(array $admin, string $expected): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage($expected);
+        (new PluginConfig(['admin' => $admin]))->validatePluginSettings();
+    }
+
+    public function testAdminEnabledIsReadOnItsOwnAndNeverThrows(): void
+    {
+        $this->assertFalse((new PluginConfig([]))->adminEnabled());
+        $this->assertFalse((new PluginConfig(['admin' => ['enabled' => false]]))->adminEnabled());
+        $this->assertTrue((new PluginConfig(['admin' => ['enabled' => true]]))->adminEnabled());
+        // The rest of the section may be broken: the routes still go where the pages answer 503.
+        $this->assertTrue((new PluginConfig(['admin' => ['enabled' => true, 'typo' => 1]]))->adminEnabled());
+        // Only true switches them on.
+        foreach (['yes', 1, 'true', null] as $enabled) {
+            $this->assertFalse((new PluginConfig(['admin' => ['enabled' => $enabled]]))->adminEnabled());
+        }
+        $this->assertFalse((new PluginConfig(['admin' => 'on']))->adminEnabled());
+    }
+
     public function testCimdRateLimitPassesThroughToTheCore(): void
     {
         $config = new PluginConfig([

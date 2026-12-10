@@ -17,8 +17,10 @@ use Cake\Routing\RouteBuilder;
 use CakeDC\OAuth\Server\AuthorizationServer;
 use CakeDC\OAuthServer\Command\OAuthCheckCommand;
 use CakeDC\OAuthServer\Command\OAuthClientAddCommand;
+use CakeDC\OAuthServer\Command\OAuthClientEditCommand;
 use CakeDC\OAuthServer\Command\OAuthClientListCommand;
 use CakeDC\OAuthServer\Command\OAuthClientRevokeCommand;
+use CakeDC\OAuthServer\Command\OAuthClientSecretCommand;
 use CakeDC\OAuthServer\Command\OAuthPruneCommand;
 use CakeDC\OAuthServer\Command\OAuthTokenRevokeCommand;
 use CakeDC\OAuthServer\Config\PluginConfig;
@@ -125,12 +127,15 @@ class OAuthServerPlugin extends BasePlugin
 
     /**
      * Connects the metadata document and the endpoints, named `oauth.metadata`, `oauth.authorize`, `oauth.token`,
-     * `oauth.register`, `oauth.revoke`, `oauth.introspect` and `oauth.connections`.
+     * `oauth.register`, `oauth.revoke`, `oauth.introspect` and `oauth.connections`; with `OAuthServer.admin.enabled`,
+     * also the client admin pages below `{prefix}/admin/clients`, named `oauth.admin.clients` and
+     * `oauth.admin.clients.*` (each answers GET and POST; a client's pages take its internal id, a UUID).
      *
      * Never throws, on the web or the command line: with an invalid configuration the routes are connected where
-     * the settings that can still be read put them (see PluginConfig::lenientRouting()), the endpoints answer 503
-     * and log the reason, and the rest of the application and `bin/cake` keep working. The paths do not depend on
-     * the secret, so a missing or weak `Security.salt` changes nothing here.
+     * the settings that can still be read put them (see PluginConfig::lenientRouting() and
+     * PluginConfig::adminEnabled()), the endpoints answer 503 and log the reason, and the rest of the application
+     * and `bin/cake` keep working. The paths do not depend on the secret, so a missing or weak `Security.salt`
+     * changes nothing here.
      *
      * It can run any number of times in one process. A name that is taken, by an earlier run or by the application,
      * stays where it is, and the route is connected without one.
@@ -140,20 +145,67 @@ class OAuthServerPlugin extends BasePlugin
      */
     public function routes(RouteBuilder $routes): void
     {
-        $routing = PluginConfig::fromConfigure()->lenientRouting();
+        $config = PluginConfig::fromConfigure();
+        $routing = $config->lenientRouting();
         $paths = ['metadata' => $routing['metadata']];
         foreach (['authorize', 'token', 'register', 'revoke', 'introspect', 'connections'] as $action) {
             $paths[$action] = $routing['prefix'] . '/' . $action;
         }
         foreach ($paths as $action => $path) {
             $defaults = ['plugin' => 'CakeDC/OAuthServer', 'controller' => 'OAuth', 'action' => $action];
-            try {
-                $routes->connect($path, $defaults, ['_name' => 'oauth.' . $action]);
-            } catch (DuplicateNamedRouteException) { // @phpstan-ignore catch.neverThrown (connect() does not declare it)
-                // CakePHP 4 connects the routes of the plugins for every request and command of a test on top of
-                // those already there, and refuses a name twice before it adds the route.
-                $routes->connect($path, $defaults);
-            }
+            self::connect($routes, $path, $defaults, ['_name' => 'oauth.' . $action]);
+        }
+        if (!$config->adminEnabled()) {
+            return;
+        }
+        $admin = ['plugin' => 'CakeDC/OAuthServer', 'controller' => 'OAuthClients'];
+        $clients = $routing['prefix'] . '/admin/clients';
+        self::connect($routes, $clients, $admin + ['action' => 'index'], ['_name' => 'oauth.admin.clients']);
+        foreach (['new' => 'add', 'credentials' => 'credentials'] as $path => $action) {
+            self::connect(
+                $routes,
+                $clients . '/' . $path,
+                $admin + ['action' => $action],
+                ['_name' => 'oauth.admin.clients.' . $action],
+            );
+        }
+        // A client's pages, by its internal id.
+        $client = [
+            'view' => '',
+            'edit' => '/edit',
+            'secret' => '/secret',
+            'revoke' => '/revoke',
+            'sessions' => '/sessions',
+        ];
+        foreach ($client as $action => $path) {
+            self::connect(
+                $routes,
+                $clients . '/{id}' . $path,
+                $admin + ['action' => $action],
+                ['_name' => 'oauth.admin.clients.' . $action, 'pass' => ['id'], 'id' => RouteBuilder::UUID],
+            );
+        }
+    }
+
+    /**
+     * Connects a route with its name, or without it when the name is taken.
+     *
+     * CakePHP 4 connects the routes of the plugins for every request and command of a test on top of those already
+     * there, and refuses a name twice before it adds the route. The route is still connected, so it keeps matching.
+     *
+     * @param \Cake\Routing\RouteBuilder $routes The builder.
+     * @param string $path The route's path.
+     * @param array<string, mixed> $defaults Its defaults.
+     * @param array<string, mixed> $options Its options, with its `_name`.
+     * @return void
+     */
+    private static function connect(RouteBuilder $routes, string $path, array $defaults, array $options): void
+    {
+        try {
+            $routes->connect($path, $defaults, $options);
+        } catch (DuplicateNamedRouteException) { // @phpstan-ignore catch.neverThrown (connect() does not declare it)
+            unset($options['_name']);
+            $routes->connect($path, $defaults, $options);
         }
     }
 
@@ -167,8 +219,10 @@ class OAuthServerPlugin extends BasePlugin
     {
         return $commands
             ->add('oauth client add', OAuthClientAddCommand::class)
+            ->add('oauth client edit', OAuthClientEditCommand::class)
             ->add('oauth client list', OAuthClientListCommand::class)
             ->add('oauth client revoke', OAuthClientRevokeCommand::class)
+            ->add('oauth client secret', OAuthClientSecretCommand::class)
             ->add('oauth token revoke', OAuthTokenRevokeCommand::class)
             ->add('oauth prune', OAuthPruneCommand::class)
             ->add('oauth check', OAuthCheckCommand::class);

@@ -118,3 +118,300 @@ msgstr "Crear token"
 
 msgid "The authorization service is not available right now. Try again later."
 msgstr "El servicio de autorización no está disponible en este momento. Inténtalo de nuevo más tarde."
+
+msgid "You are not allowed to manage OAuth clients."
+msgstr "No tienes permiso para administrar clientes OAuth."
+
+msgid "OAuth clients"
+msgstr "Clientes OAuth"
+
+msgid "New client"
+msgstr "Nuevo cliente"
+
+msgid "Search by name or client ID"
+msgstr "Buscar por nombre o ID de cliente"
+
+msgid "Origin"
+msgstr "Origen"
+
+msgid "All"
+msgstr "Todos"
+
+msgid "Manual"
+msgstr "Manual"
+
+msgid "Self-registered"
+msgstr "Autorregistrado"
+
+msgid "Metadata document"
+msgstr "Documento de metadatos"
+
+msgid "Status"
+msgstr "Estado"
+
+msgid "Active"
+msgstr "Activo"
+
+msgid "Revoked"
+msgstr "Revocado"
+
+msgid "Filter"
+msgstr "Filtrar"
+
+msgid "No clients match."
+msgstr "Ningún cliente coincide."
+
+msgid "Client ID"
+msgstr "ID de cliente"
+
+msgid "Open"
+msgstr "Abrir"
+
+msgid "Previous"
+msgstr "Anterior"
+
+msgid "Next"
+msgstr "Siguiente"
+
+msgid "Page {0} of {1}"
+msgstr "Página {0} de {1}"
+
+msgid "New OAuth client"
+msgstr "Nuevo cliente OAuth"
+
+msgid "Create client"
+msgstr "Crear cliente"
+
+msgid "Choose the kind of application."
+msgstr "Elige el tipo de aplicación."
+
+msgid "Enter each redirect URI in a field of its own."
+msgstr "Escribe cada URI de redirección en su propio campo."
+
+msgid "Choose the scopes from the list."
+msgstr "Elige los permisos de la lista."
+
+msgid "Choose at least one scope, or allow any scope."
+msgstr "Elige al menos un permiso, o permite cualquiera."
+
+msgid "Web application with a server"
+msgstr "Aplicación web con servidor"
+
+msgid "Gets a secret, and signs people in with the authorization code and refresh token grants."
+msgstr "Recibe un secreto y actúa en nombre de las personas con los flujos de código de autorización y de token de actualización."
+
+msgid "Browser application"
+msgstr "Aplicación de navegador"
+
+msgid "A single-page application: no secret, it uses PKCE."
+msgstr "Una aplicación de una sola página: sin secreto, usa PKCE."
+
+msgid "Mobile or desktop application"
+msgstr "Aplicación móvil o de escritorio"
+
+msgid "No secret, it uses PKCE. Its redirect URIs may use loopback http addresses and private-use schemes."
+msgstr "Sin secreto, usa PKCE. Sus URI de redirección pueden usar direcciones http de loopback y esquemas de uso privado."
+
+msgid "Service without a user"
+msgstr "Servicio sin usuario"
+
+msgid "Gets a secret and uses the client credentials grant only, without redirect URIs. It also needs the OAuthServer.userProvider.forClient setting, described in docs/users.md of the plugin."
+msgstr "Recibe un secreto y solo usa el flujo de credenciales de cliente, sin URI de redirección. También necesita el ajuste OAuthServer.userProvider.forClient, descrito en docs/users.md del plugin."
+
+msgid "Kind of application"
+msgstr "Clase de aplicación"
+
+msgid "Scopes"
+msgstr "Permisos (scopes)"
+
+msgid "Any scope"
+msgstr "Cualquier permiso"
+
+msgid "Only the scopes chosen here:"
+msgstr "Solo los permisos elegidos aquí:"
+
+msgid "May call the introspection endpoint"
+msgstr "Puede llamar al endpoint de introspección"
+
+msgid "Only for a web application with a server or a service without a user."
+msgstr "Solo para una aplicación web con servidor o un servicio sin usuario."
+
+msgid "Redirect URIs"
+msgstr "URI de redirección"
+
+msgid "Where people are sent back after they answer. Empty a field to remove its URI."
+msgstr "Adonde vuelven las personas después de responder. Vacía un campo para quitar su URI."
+
+msgid "A service without a user has none."
+msgstr "Un servicio sin usuario no tiene ninguna."
+
+msgid "Redirect URI {0}"
+msgstr "URI de redirección {0}"
+
+msgid "Add another URI"
+msgstr "Añadir otra URI"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Client credentials"
+msgstr "Credenciales del cliente"
+
+msgid "Issuer"
+msgstr "Emisor (issuer)"
+
+msgid "Authorization endpoint"
+msgstr "Endpoint de autorización"
+
+msgid "Token endpoint"
+msgstr "Endpoint de tokens"
+
+msgid "Server metadata"
+msgstr "Metadatos del servidor"
+
+msgid "These credentials were already shown, and a secret is shown only once."
+msgstr "Estas credenciales ya se mostraron, y un secreto solo se muestra una vez."
+
+msgid "Back to the clients"
+msgstr "Volver a los clientes"
+
+msgid "The client {0} is ready. Give these details to whoever sets up the application."
+msgstr "El cliente {0} está listo. Entrega estos datos a quien configure la aplicación."
+
+msgid "The client {0} has a new secret. Give it to whoever sets up the application."
+msgstr "El cliente {0} tiene un secreto nuevo. Entrégaselo a quien configure la aplicación."
+
+msgid "Copy the secret now: it will not be shown again."
+msgstr "Copia el secreto ahora: no se volverá a mostrar."
+
+msgid "A public client has no secret: it proves itself with PKCE."
+msgstr "Un cliente público no tiene secreto: se identifica con PKCE."
+
+msgid "Client secret"
+msgstr "Secreto del cliente"
+
+msgid "Open the client"
+msgstr "Abrir el cliente"
+
+msgid "Edit {0}"
+msgstr "Editar {0}"
+
+msgid "Save changes"
+msgstr "Guardar los cambios"
+
+msgid "The changes were saved."
+msgstr "Se guardaron los cambios."
+
+msgid "These scopes of the client are not configured any more:"
+msgstr "Estos permisos del cliente ya no están configurados:"
+
+msgid "Saving removes them."
+msgstr "Al guardar se quitan."
+
+msgid "Edit"
+msgstr "Editar"
+
+msgid "Regenerate the secret"
+msgstr "Generar un secreto nuevo"
+
+msgid "End all sessions"
+msgstr "Cerrar todas las sesiones"
+
+msgid "Type"
+msgstr "Tipo"
+
+msgid "Application type"
+msgstr "Tipo de aplicación"
+
+msgid "Grant types"
+msgstr "Flujos permitidos"
+
+msgid "Connected people"
+msgstr "Personas conectadas"
+
+msgid "Created"
+msgstr "Creado"
+
+msgid "Revoked at"
+msgstr "Revocado el"
+
+msgid "Home page"
+msgstr "Página de inicio"
+
+msgid "Logo URL"
+msgstr "URL del logotipo"
+
+msgid "Metadata fetched"
+msgstr "Metadatos obtenidos el"
+
+msgid "Metadata expires"
+msgstr "Metadatos válidos hasta el"
+
+msgid "Metadata"
+msgstr "Metadatos"
+
+msgid "Public"
+msgstr "Público"
+
+msgid "Confidential"
+msgstr "Confidencial"
+
+msgid "Native"
+msgstr "Nativa"
+
+msgid "Web"
+msgstr "Web"
+
+msgid "None"
+msgstr "Ninguno"
+
+msgid "Yes"
+msgstr "Sí"
+
+msgid "No"
+msgstr "No"
+
+msgid "This client is described by a metadata document, so it cannot be revoked here. To block the application, use the cimd.allowedHosts or cimd.enabled settings. To revoke it for good, run bin/cake oauth client revoke."
+msgstr "Este cliente se describe con un documento de metadatos, así que aquí no se puede revocar. Para bloquear la aplicación usa los ajustes cimd.allowedHosts o cimd.enabled. Para revocarlo de forma permanente, ejecuta bin/cake oauth client revoke."
+
+msgid "This client was revoked or no longer exists, so its credentials are not shown."
+msgstr "Este cliente se revocó o ya no existe, así que sus credenciales no se muestran."
+
+msgid "Regenerate the secret of {0}"
+msgstr "Generar un secreto nuevo para {0}"
+
+msgid "A new secret replaces the current one. The current secret stops working at once: the application cannot get new tokens until it is set up with the new secret."
+msgstr "Un secreto nuevo sustituye al actual. El secreto actual deja de funcionar en el acto: la aplicación no puede obtener tokens nuevos hasta que se configure con el secreto nuevo."
+
+msgid "Tokens already issued stay valid until they expire."
+msgstr "Los tokens ya emitidos siguen siendo válidos hasta que caduquen."
+
+msgid "The new secret is shown once, on the next page."
+msgstr "El secreto nuevo se muestra una sola vez, en la página siguiente."
+
+msgid "Revoke {0}"
+msgstr "Revocar {0}"
+
+msgid "Revoking is permanent: the client can never connect again, and this cannot be undone."
+msgstr "Revocar es permanente: el cliente no podrá volver a conectarse, y no se puede deshacer."
+
+msgid "Every token of the client ends now, so everyone connected through it loses access."
+msgstr "Todos los tokens del cliente terminan ahora, así que todas las personas conectadas a través de él pierden el acceso."
+
+msgid "Revoke the client"
+msgstr "Revocar el cliente"
+
+msgid "End all sessions of {0}"
+msgstr "Cerrar todas las sesiones de {0}"
+
+msgid "Every token of the application is revoked now, so everyone connected through it has to connect again."
+msgstr "Todos los tokens de la aplicación se revocan ahora, así que todas las personas conectadas a través de ella tendrán que volver a conectarse."
+
+msgid "The application can still connect: this does not block it. To block it, use the cimd.allowedHosts or cimd.enabled settings. To revoke it for good, run bin/cake oauth client revoke."
+msgstr "La aplicación puede seguir conectándose: esto no la bloquea. Para bloquearla usa los ajustes cimd.allowedHosts o cimd.enabled. Para revocarla de forma permanente, ejecuta bin/cake oauth client revoke."
+
+msgid "The client was revoked, and its tokens no longer work."
+msgstr "El cliente quedó revocado y sus tokens ya no funcionan."
+
+msgid "Every session of the application was ended. It can still connect."
+msgstr "Se cerraron todas las sesiones de la aplicación. Puede volver a conectarse."
