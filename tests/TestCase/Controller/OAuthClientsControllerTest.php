@@ -249,6 +249,49 @@ class OAuthClientsControllerTest extends TestCase
         $this->assertSame($before, $this->clientCount());
     }
 
+    public function testAPostWithoutCsrfProtectionIs403(): void
+    {
+        $this->enableAdmin(fn(): bool => true);
+        $before = $this->clientCount();
+        // A host whose CSRF middleware skips the request, and one without that middleware.
+        foreach (['skip', 'none'] as $mode) {
+            Configure::write('TestApp.csrf', $mode);
+            $this->signIn();
+            $this->get('/oauth/admin/clients');
+            $this->assertResponseOk($mode . ': a GET changes nothing and needs no CSRF token');
+            $this->assertAdminHeaders($mode . ' GET');
+
+            $this->signIn();
+            $this->post('/oauth/admin/clients/new', [
+                'name' => 'Forged',
+                'kind' => 'web',
+                'redirect_uris' => ['https://forged.example/cb'],
+            ]);
+            $this->assertResponseCode(403, $mode);
+            $this->assertResponseContains('You are not allowed to manage OAuth clients.');
+            $this->assertAdminHeaders($mode . ' POST');
+            $this->assertSame($before, $this->clientCount());
+            $this->assertStringContainsString(
+                "The OAuth client admin pages need CakePHP's CSRF middleware on their routes",
+                $this->logged(),
+            );
+            $this->assertStringContainsString('POST /oauth/admin/clients/new', $this->logged());
+        }
+    }
+
+    public function testAPostThatWentThroughTheCsrfCheckReachesTheAction(): void
+    {
+        $this->enableAdmin(fn(): bool => true);
+        $this->signIn();
+        $this->enableCsrfToken();
+
+        $this->post('/oauth/admin/clients', ['q' => 'x']);
+
+        // The list has no POST of its own: the request got past the gate, to the action.
+        $this->assertResponseOk();
+        $this->assertSame('', $this->logged());
+    }
+
     /**
      * @return array<string, array{callable|null, list<string>}>
      */

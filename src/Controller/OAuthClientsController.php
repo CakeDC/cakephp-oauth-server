@@ -29,7 +29,8 @@ use Throwable;
  * (RBAC rules, a policy) has to let its administrators reach them: `OAuthServer::rbacPermissions()` does not list this
  * controller, and it never skips a `cakephp/authorization` check. Then, before every action and for every method, the
  * person signed in with the application's browser login must be one `OAuthServer.admin.canManage` accepts: nobody
- * signed in goes to the login page, anybody else gets 403. Every answer, the error pages included, carries the core's
+ * signed in goes to the login page, anybody else gets 403. A change (any method but GET and HEAD) must also have gone
+ * through CakePHP's CSRF middleware, or it gets 403 too. Every answer, the error pages included, carries the core's
  * page headers: no caching, no framing, no referrer, no sniffing, no scripts.
  *
  * The controller extends Cake's base controller, never the host's, like OAuthController.
@@ -74,8 +75,9 @@ class OAuthClientsController extends Controller
     /**
      * The gate, before every action and for every method, POST included: the server is built (503 while the
      * configuration is invalid), somebody is signed in with the application's browser login (the login page
-     * otherwise, which sends them back here), and `OAuthServer.admin.canManage` returns exactly true for that person
-     * as the user provider reloads them, and the request (403 otherwise).
+     * otherwise, which sends them back here), `OAuthServer.admin.canManage` returns exactly true for that person as
+     * the user provider reloads them, and the request, and a request that may change something went through
+     * CakePHP's CSRF protection (403 otherwise).
      *
      * @param \Cake\Event\EventInterface<\Cake\Controller\Controller> $event The event.
      * @return void
@@ -102,7 +104,7 @@ class OAuthClientsController extends Controller
 
             return;
         }
-        if (!$this->canManage($canManage, $owner)) {
+        if (!$this->canManage($canManage, $owner) || !$this->wentThroughCsrfProtection()) {
             throw new ForbiddenException(__d('oauth_server', 'You are not allowed to manage OAuth clients.'));
         }
         $this->owner = $owner;
@@ -278,6 +280,32 @@ class OAuthClientsController extends Controller
         }
 
         return $allowed;
+    }
+
+    /**
+     * Whether the request is a GET or a HEAD, which change nothing, or went through CakePHP's CSRF protection.
+     *
+     * `CsrfProtectionMiddleware` and `SessionCsrfProtectionMiddleware` set the `csrfToken` attribute once they have
+     * run and checked the token; a request their skip callback skips, or an application without either, has none.
+     * The admin forms rely on that protection, so without it a change is refused, and logged on the `oauth` scope as
+     * a setup to fix.
+     *
+     * @return bool
+     */
+    private function wentThroughCsrfProtection(): bool
+    {
+        $method = $this->request->getMethod();
+        $token = $this->request->getAttribute('csrfToken');
+        if (in_array($method, ['GET', 'HEAD'], true) || is_string($token) && $token !== '') {
+            return true;
+        }
+        (new CakeLogger())->warning(
+            "The OAuth client admin pages need CakePHP's CSRF middleware on their routes: {method} {path} did not go "
+            . 'through it and was refused.',
+            ['method' => $method, 'path' => $this->request->getUri()->getPath()],
+        );
+
+        return false;
     }
 
     /**

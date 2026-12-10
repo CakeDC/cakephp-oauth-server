@@ -54,14 +54,21 @@ class Application extends BaseApplication implements
      */
     public function middleware(MiddlewareQueue $middlewareQueue): MiddlewareQueue
     {
+        // Tests may play a host whose CSRF middleware skips every request ('skip') or that has none ('none').
+        $mode = Configure::read('TestApp.csrf');
         $csrf = new CsrfProtectionMiddleware();
-        $csrf->skipCheckCallback(fn(ServerRequestInterface $request): bool => OAuthServer::csrfSkip($request));
-
-        return $middlewareQueue
+        $csrf->skipCheckCallback(
+            fn(ServerRequestInterface $request): bool => $mode === 'skip' || OAuthServer::csrfSkip($request),
+        );
+        $middlewareQueue
             ->add(new ErrorHandlerMiddleware())
             ->add(new RoutingMiddleware($this))
-            ->add(new BodyParserMiddleware())
-            ->add($csrf)
+            ->add(new BodyParserMiddleware());
+        if ($mode !== 'none') {
+            $middlewareQueue->add($csrf);
+        }
+
+        return $middlewareQueue
             ->add(new AuthenticationMiddleware($this))
             ->add(new AuthorizationMiddleware($this, [
                 'requireAuthorizationCheck' => true,
