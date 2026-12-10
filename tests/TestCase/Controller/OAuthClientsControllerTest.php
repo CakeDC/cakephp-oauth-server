@@ -600,6 +600,57 @@ class OAuthClientsControllerTest extends TestCase
         }
     }
 
+    public function testAdminPathsAreSessionPagesOnlyWhileThePagesAreOn(): void
+    {
+        $bearer = 'test_at_' . str_repeat('x', 43);
+        // An application's own routes below {prefix}/admin, inside the token paths of a resource.
+        Configure::write('OAuthServer.routePrefix', '/auth');
+        Configure::write('OAuthServer.tokenPaths', ['/auth']);
+        $paths = [
+            '/auth/admin/x' => '/auth/admin/x',
+            '/auth/admin' => '/auth/admin',
+            '/auth/admin/clients' => '/auth/admin/clients',
+            '/auth/admin/clients/' . self::CLIENT_ID => '/auth/admin/clients/{id}',
+        ];
+        $skipped = function (string $path, string $template, ?string $token): bool {
+            $environment = ['REQUEST_METHOD' => 'POST'];
+            if ($token !== null) {
+                $environment['HTTP_AUTHORIZATION'] = 'Bearer ' . $token;
+            }
+
+            return OAuthServer::csrfSkip(Routed::request($path, $template, ['environment' => $environment]));
+        };
+
+        // Off: nothing below {prefix}/admin is the plugin's, so it is skipped as in 2.0.
+        foreach ([null, ['enabled' => false, 'canManage' => fn(): bool => true]] as $admin) {
+            Configure::write('OAuthServer.admin', $admin);
+            OAuthServer::reset();
+            foreach ($paths as $path => $template) {
+                foreach ([null, $bearer] as $token) {
+                    $this->assertTrue($skipped($path, $template, $token), sprintf(
+                        'admin %s, %s, %s',
+                        json_encode($admin === null ? null : $admin['enabled']),
+                        $path,
+                        $token === null ? 'no token' : 'a bearer token',
+                    ));
+                }
+            }
+        }
+
+        // On: only the client pages, {prefix}/admin/clients and below, are session pages.
+        $this->enableAdminForAdministrators();
+        foreach ($paths as $path => $template) {
+            $isClientPage = str_starts_with($path, '/auth/admin/clients');
+            foreach ([null, $bearer] as $token) {
+                $this->assertSame(!$isClientPage, $skipped($path, $template, $token), sprintf(
+                    'admin on, %s, %s',
+                    $path,
+                    $token === null ? 'no token' : 'a bearer token',
+                ));
+            }
+        }
+    }
+
     public function testTheAdminFormsNeedTheApplicationCsrfToken(): void
     {
         $this->enableAdminForAdministrators();
@@ -2691,6 +2742,75 @@ class OAuthClientsControllerTest extends TestCase
 
         $this->assertStringNotContainsString('regenerated', $this->logged());
         $this->assertStringNotContainsString('revoked the OAuth client', $this->logged());
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function refusedChanges(): array
+    {
+        $cases = [];
+        foreach (['secret', 'revoke', 'sessions'] as $operation) {
+            $cases[$operation . ', canManage refuses'] = [$operation, 'canManage'];
+            $cases[$operation . ', no CSRF protection'] = [$operation, 'csrf'];
+        }
+
+        return $cases;
+    }
+
+    /**
+     * A change the gate refuses (canManage says no, or the request skipped the CSRF check) leaves the client, its
+     * secret and its tokens as they were, on a client whose page offers that change.
+     *
+     * @param string $operation `secret`, `revoke` or `sessions`.
+     * @param string $refusal `canManage` or `csrf`.
+     * @return void
+     */
+    #[DataProvider('refusedChanges')]
+    public function testARefusedChangeLeavesTheClientItsSecretAndItsTokens(string $operation, string $refusal): void
+    {
+        $events = [
+            self::collectEvents('OAuthServer.clientSecretRegenerated'),
+            self::collectEvents('OAuthServer.clientRevoked'),
+            self::collectEvents('OAuthServer.tokenRevoked'),
+        ];
+        $client = $operation === 'sessions'
+            ? $this->storeClient('Claude', ClientType::MetadataDocument, false, more: [
+                'clientId' => 'https://claude.example/client.json',
+            ])
+            : $this->storeClient('Reports');
+        $this->storeToken($client, '1');
+        $this->storeToken($client, '2');
+        $tokens = fn(): array => $this->fetchTable('CakeDC/OAuthServer.OauthTokens')->find()
+            ->where(['oauth_client_id' => $client->id])
+            ->orderBy(['id' => 'ASC'])
+            ->disableHydration()
+            ->toArray();
+        $before = $tokens();
+        if ($refusal === 'canManage') {
+            $this->enableAdmin(fn(): bool => false);
+            $this->enableCsrfToken();
+        } else {
+            $this->enableAdmin(fn(): bool => true);
+            Configure::write('TestApp.csrf', 'skip');
+        }
+        $this->signIn();
+
+        $this->post($this->viewPath($client, '/' . $operation));
+
+        $this->assertResponseCode(403);
+        $this->assertResponseContains('You are not allowed to manage OAuth clients.');
+        $this->assertAdminHeaders($operation . ', ' . $refusal);
+        $stored = (new OrmStorage())->findClientById($client->id);
+        $this->assertEquals($client, $stored);
+        $this->assertSame($client->secretHash, $stored?->secretHash);
+        $this->assertFalse($stored?->isRevoked());
+        $this->assertEquals($before, $tokens());
+        $this->assertSame(2, $this->liveTokens($client));
+        $this->assertNull(Hash::get(self::sessionData(), self::CREDENTIALS_KEY));
+        foreach ($events as $collected) {
+            $this->assertCount(0, $collected);
+        }
     }
 
     public function testTheCredentialsAreShownOnlyToTheAdministratorWhoAskedForThem(): void

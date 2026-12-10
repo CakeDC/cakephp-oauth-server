@@ -135,7 +135,9 @@ The plugin's other endpoints are unaffected: `OAuthController` still marks its o
 The pages need CakePHP's CSRF middleware (`CsrfProtectionMiddleware` or `SessionCsrfProtectionMiddleware`) on
 their routes, as in [installation](installation.md#csrf). A change (any request other than GET or HEAD) that did
 not go through it is refused with 403, and the refusal is logged on the `oauth` scope as a warning.
-`OAuthServer::csrfSkip()` never skips an admin path, whatever your `tokenPaths` are.
+While the pages are enabled, `OAuthServer::csrfSkip()` never skips `<routePrefix>/admin/clients` or anything below
+it, whatever your `tokenPaths` are. Your own routes elsewhere below `<routePrefix>/admin` are judged like any other
+route, and so is every path there while the pages are off, as in 2.0.
 
 ## The pages
 
