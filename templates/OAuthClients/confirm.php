@@ -9,9 +9,17 @@
  * @var int $connectedPeople How many different people have a live token of the client.
  */
 
+use CakeDC\OAuthServer\View\QuotedName;
+
+// The title holds no markup, so the name is plain text there. In the heading it is quoted: a self-registered or
+// metadata document client chose it.
 $texts = match ($operation) {
     'secret' => [
         'title' => __d('oauth_server', 'Regenerate the secret of {0}', $client->name),
+        'heading' => QuotedName::html(
+            __d('oauth_server', 'Regenerate the secret of {0}', QuotedName::PLACEHOLDER),
+            $client->name,
+        ),
         'what' => [
             __d(
                 'oauth_server',
@@ -26,6 +34,10 @@ $texts = match ($operation) {
     ],
     'revoke' => [
         'title' => __d('oauth_server', 'Revoke {0}', $client->name),
+        'heading' => QuotedName::html(
+            __d('oauth_server', 'Revoke {0}', QuotedName::PLACEHOLDER),
+            $client->name,
+        ),
         'what' => [
             __d(
                 'oauth_server',
@@ -41,6 +53,10 @@ $texts = match ($operation) {
     ],
     'sessions' => [
         'title' => __d('oauth_server', 'End all sessions of {0}', $client->name),
+        'heading' => QuotedName::html(
+            __d('oauth_server', 'End all sessions of {0}', QuotedName::PLACEHOLDER),
+            $client->name,
+        ),
         'what' => [
             __d(
                 'oauth_server',
@@ -58,7 +74,7 @@ $texts = match ($operation) {
 };
 $this->assign('title', h($texts['title']));
 ?>
-<h1><?= h($texts['title']) ?></h1>
+<h1><?= $texts['heading'] ?></h1>
 <p class="oauth-muted">
     <?= h(__d('oauth_server', 'Client ID')) ?> <code><?= h($client->clientId) ?></code>
 </p>

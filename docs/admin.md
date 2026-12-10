@@ -172,8 +172,10 @@ Link to them with `Router::url(['_name' => 'oauth.admin.clients'])`.
   between gets no secret. If a secret was lost (two creations in two tabs before the first credentials page was
   opened, or an error while rendering that page), regenerate it.
 - **The client page** shows every field, the redirect URIs, scopes, grants, when it was created, last used and
-  revoked, and how many people are connected (distinct people with a live token). The buttons depend on the
-  client:
+  revoked, and how many people are connected (distinct people with a live token). When the client declared them, it
+  also shows its home page and logo URL, as text only (no link, and no image fetched from a host the client chose),
+  the stored metadata (the registration request or the metadata document, escaped), and when a metadata document
+  was fetched and when it expires. The buttons depend on the client:
 
   | Client | Buttons |
   | --- | --- |
@@ -184,8 +186,9 @@ Link to them with `Router::url(['_name' => 'oauth.admin.clients'])`.
   | Revoked | None |
 
 - **Edit** changes the name, the redirect URIs, the scopes and the introspection permission. The kind and the
-  grants never change. Stored scopes that are no longer configured are listed and removed on save. Self-registered,
-  metadata document and revoked clients cannot be edited (404).
+  grants never change. A client without the authorization code grant (a service) has no redirect URI inputs, and
+  a save keeps the ones it has, as `oauth client edit` does. Stored scopes that are no longer configured are listed
+  and removed on save. Self-registered, metadata document and revoked clients cannot be edited (404).
 
 ## What each action does
 
@@ -213,8 +216,8 @@ with your `AppView`, so its helpers are available, and the forms must keep their
 | Template | Variables |
 | --- | --- |
 | `index.php` | `$clients` (list of core `Client`), `$paging` (`page`, `pages`, `count`), `$filters` (`q`, `origin`, `status`) |
-| `form.php` (new and edit) | `$formTitle`, `$formAction`, `$submitLabel`, `$chooseKind` (bool), `$values`, `$errors`, `$uriRows`, `$canAddUri`, `$scopeChoices` (scope to description), `$removedScopes` |
-| `credentials.php` | `$client` (or `null`), `$secret` (or `null`), `$clientGone` (bool), `$endpoints` (`issuer`, `authorization`, `token`, `metadata`) |
+| `form.php` (new and edit) | `$formTitle`, `$formAction`, `$submitLabel`, `$chooseKind` (bool), `$values`, `$errors`, `$uriRows`, `$canAddUri`, `$scopeChoices` (scope to description), `$removedScopes`, `$clientName` (the name of the client being edited, or `null` on the new client form) |
+| `credentials.php` | `$client` (or `null`), `$secret` (or `null`), `$regenerated` (bool: the secret was just regenerated, the client was just created otherwise), `$clientGone` (bool), `$endpoints` (`issuer`, `authorization`, `token`, `metadata`) |
 | `view.php` | `$client`, `$connectedPeople`, `$canEdit`, `$canRegenerate`, `$canRevoke`, `$canEndSessions`, `$notice` (string or `null`) |
 | `confirm.php` | `$client`, `$operation` (`secret`, `revoke` or `sessions`), `$connectedPeople` |
 

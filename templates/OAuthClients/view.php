@@ -77,8 +77,8 @@ $url = fn(string $action): string => $this->Url->build([
     <tr>
         <th><?= h(__d('oauth_server', 'Client ID')) ?></th>
         <td>
-            <input type="text" readonly size="40" id="oauth-client-id" value="<?= h($client->clientId) ?>"
-                aria-label="<?= h(__d('oauth_server', 'Client ID')) ?>">
+            <input type="text" readonly size="40" id="oauth-client-id" class="oauth-wide"
+                value="<?= h($client->clientId) ?>" aria-label="<?= h(__d('oauth_server', 'Client ID')) ?>">
         </td>
     </tr>
     <tr>
@@ -97,6 +97,19 @@ $url = fn(string $action): string => $this->Url->build([
                 : __d('oauth_server', 'Web')) ?>
         </td>
     </tr>
+    <?php /* Text only: the client chose these URLs, so no link and no image fetched from them. */ ?>
+    <?php if ($client->clientUri !== null) : ?>
+        <tr>
+            <th><?= h(__d('oauth_server', 'Home page')) ?></th>
+            <td><code id="oauth-client-uri"><?= h($client->clientUri) ?></code></td>
+        </tr>
+    <?php endif; ?>
+    <?php if ($client->logoUri !== null) : ?>
+        <tr>
+            <th><?= h(__d('oauth_server', 'Logo URL')) ?></th>
+            <td><code id="oauth-logo-uri"><?= h($client->logoUri) ?></code></td>
+        </tr>
+    <?php endif; ?>
     <tr>
         <th><?= h(__d('oauth_server', 'Grant types')) ?></th>
         <td>
@@ -149,6 +162,29 @@ $url = fn(string $action): string => $this->Url->build([
         <tr>
             <th><?= h(__d('oauth_server', 'Revoked at')) ?></th>
             <td id="oauth-revoked-at"><?= h($date($client->revokedAt)) ?></td>
+        </tr>
+    <?php endif; ?>
+    <?php if ($client->metadataFetchedAt !== null) : ?>
+        <tr>
+            <th><?= h(__d('oauth_server', 'Metadata fetched')) ?></th>
+            <td id="oauth-metadata-fetched-at"><?= h($date($client->metadataFetchedAt)) ?></td>
+        </tr>
+    <?php endif; ?>
+    <?php if ($client->metadataExpiresAt !== null) : ?>
+        <tr>
+            <th><?= h(__d('oauth_server', 'Metadata expires')) ?></th>
+            <td id="oauth-metadata-expires-at"><?= h($date($client->metadataExpiresAt)) ?></td>
+        </tr>
+    <?php endif; ?>
+    <?php if ($client->metadata !== null && $client->metadata !== []) : ?>
+        <tr>
+            <th><?= h(__d('oauth_server', 'Metadata')) ?></th>
+            <td>
+                <pre id="oauth-metadata"><?= h((string)json_encode(
+                    $client->metadata,
+                    JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE,
+                )) ?></pre>
+            </td>
         </tr>
     <?php endif; ?>
 </table>

@@ -821,6 +821,24 @@ class OAuthClientsControllerTest extends TestCase
         $this->assertSame(['100% sure_thing'], self::rowNames($this->listAs('?q=' . rawurlencode('_'))));
     }
 
+    public function testSearchFindsTheLongestMetadataDocumentClientId(): void
+    {
+        // A metadata document client_id may be up to 2048 characters, as the core resolves them.
+        $long = 'https://claude.example/' . str_repeat('a', 2048 - strlen('https://claude.example/') - 5) . '.json';
+        $this->assertSame(2048, strlen($long));
+        $this->addClient('Long document', ClientType::MetadataDocument, clientId: $long);
+        $this->addClient('Other', ClientType::MetadataDocument, clientId: substr($long, 0, 2047));
+
+        $html = $this->listAs('?q=' . rawurlencode($long) . '&origin=metadata');
+
+        $this->assertSame(['Long document'], self::rowNames($html));
+        $this->assertSame($long, $this->viewVariable('filters')['q']);
+        $search = self::elements($html, '//input[@name="q"]');
+        $this->assertCount(1, $search);
+        $this->assertSame($long, $search[0]->getAttribute('value'));
+        $this->assertSame('2048', $search[0]->getAttribute('maxlength'));
+    }
+
     public function testTwentyFivePerPage(): void
     {
         for ($i = 1; $i <= 26; $i++) {
@@ -920,7 +938,7 @@ class OAuthClientsControllerTest extends TestCase
     {
         $credentials = Hash::get(self::sessionData(), self::CREDENTIALS_KEY);
         $this->assertIsArray($credentials, 'No credentials in the session.');
-        $this->assertSame(['id', 'secret', 'admin'], array_keys($credentials));
+        $this->assertSame(['id', 'secret', 'admin', 'regenerated'], array_keys($credentials));
 
         return $credentials;
     }
@@ -1502,6 +1520,38 @@ class OAuthClientsControllerTest extends TestCase
         $this->assertStringContainsString('>http://localhost/oauth/token<', $html);
     }
 
+    public function testTheCredentialsPageSaysWhetherTheClientIsNewOrHasANewSecret(): void
+    {
+        $sentence = fn(string $html): string => trim((string)preg_replace(
+            '/\s+/u',
+            ' ',
+            self::elements($html, '//p[q]')[0]->textContent,
+        ));
+
+        $this->postNewClient(['name' => 'Reports', 'kind' => 'web', 'redirect_uris' => ['https://app.example/cb']]);
+        $this->assertResponseCode(303);
+        $this->assertFalse($this->storedCredentials()['regenerated']);
+        $client = $this->createdClient();
+        $html = $this->openCredentials();
+        $this->assertFalse($this->viewVariable('regenerated'));
+        $this->assertSame(
+            'The client Reports is ready. Give these details to whoever sets up the application.',
+            $sentence($html),
+        );
+
+        $this->post($this->viewPath($client, '/secret'));
+        $this->assertResponseCode(303);
+        $this->assertTrue($this->storedCredentials()['regenerated']);
+        $html = $this->openCredentials();
+        $this->assertTrue($this->viewVariable('regenerated'));
+        $this->assertSame(
+            'The client Reports has a new secret. Give it to whoever sets up the application.',
+            $sentence($html),
+        );
+        $this->assertStringNotContainsString('is ready', $html);
+        $this->assertSame(['Reports'], self::quotedNames($html, 'p'));
+    }
+
     public function testCreatingLogsAndEvents(): void
     {
         $events = [];
@@ -1786,6 +1836,89 @@ class OAuthClientsControllerTest extends TestCase
             '2026-03-04 05:06 UTC',
             self::elements($html, '//*[@id="oauth-revoked-at"]')[0]->textContent,
         );
+    }
+
+    /**
+     * The text of the one element with $id on the page.
+     *
+     * @param string $html The page.
+     * @param string $id The id.
+     * @return string
+     */
+    private function textOf(string $html, string $id): string
+    {
+        $found = self::elements($html, '//*[@id="' . $id . '"]');
+        $this->assertCount(1, $found, 'No element #' . $id);
+
+        return trim($found[0]->textContent);
+    }
+
+    public function testTheClientPageShowsWhatAClientDeclaredAsText(): void
+    {
+        $optional = [
+            'oauth-client-uri',
+            'oauth-logo-uri',
+            'oauth-metadata-fetched-at',
+            'oauth-metadata-expires-at',
+            'oauth-metadata',
+        ];
+        // A self-registered client chose all of this, markup included.
+        $metadata = [
+            'client_name' => 'Self <b>made</b>',
+            'redirect_uris' => ['https://app.example/cb'],
+            'software_id' => '<script>alert(1)</script>',
+        ];
+        $dynamic = $this->storeClient('Self made', ClientType::Dynamic, false, more: [
+            'clientUri' => 'https://app.example/?q=<b>&x="y"',
+            'logoUri' => 'https://cdn.example/logo.png?<img src=x>',
+            'metadata' => $metadata,
+        ]);
+
+        $html = $this->openAsAdmin($this->viewPath($dynamic));
+
+        $this->assertSame('https://app.example/?q=<b>&x="y"', $this->textOf($html, 'oauth-client-uri'));
+        $this->assertSame('https://cdn.example/logo.png?<img src=x>', $this->textOf($html, 'oauth-logo-uri'));
+        $this->assertSame($metadata, json_decode($this->textOf($html, 'oauth-metadata'), true));
+        // Text only: no image fetched from a host the client chose, no markup of its own, no link either.
+        $this->assertCount(0, self::elements($html, '//img'));
+        $this->assertStringNotContainsString('<img', $html);
+        $this->assertStringNotContainsString('<script', $html);
+        $this->assertStringNotContainsString('<b>', $html);
+        $this->assertCount(
+            0,
+            self::elements($html, '//a[contains(@href, "app.example") or contains(@href, "cdn.example")]'),
+        );
+        // Never fetched: no rows for it.
+        $this->assertCount(0, self::elements($html, '//*[@id="oauth-metadata-fetched-at"]'));
+        $this->assertCount(0, self::elements($html, '//*[@id="oauth-metadata-expires-at"]'));
+
+        // A metadata document client: when its document was fetched, when it is fetched again, and the document.
+        $document = [
+            'client_id' => 'https://claude.example/client.json',
+            'client_name' => 'Claude',
+            'redirect_uris' => ['https://claude.example/cb'],
+        ];
+        $fetched = $this->storeClient('Claude', ClientType::MetadataDocument, false, more: [
+            'clientId' => 'https://claude.example/client.json',
+            'clientUri' => 'https://claude.example/',
+            'metadata' => $document,
+            'metadataFetchedAt' => new DateTimeImmutable('2026-04-05 06:07:08 UTC'),
+            'metadataExpiresAt' => new DateTimeImmutable('2026-04-06 06:07:08 UTC'),
+        ]);
+
+        $html = $this->openAsAdmin($this->viewPath($fetched));
+
+        $this->assertSame('https://claude.example/', $this->textOf($html, 'oauth-client-uri'));
+        $this->assertSame('2026-04-05 06:07 UTC', $this->textOf($html, 'oauth-metadata-fetched-at'));
+        $this->assertSame('2026-04-06 06:07 UTC', $this->textOf($html, 'oauth-metadata-expires-at'));
+        $this->assertSame($document, json_decode($this->textOf($html, 'oauth-metadata'), true));
+        $this->assertCount(0, self::elements($html, '//*[@id="oauth-logo-uri"]'));
+
+        // A manual client has none of them: no empty rows.
+        $html = $this->openAsAdmin($this->viewPath($this->storeClient('Manual')));
+        foreach ($optional as $id) {
+            $this->assertCount(0, self::elements($html, '//*[@id="' . $id . '"]'), $id);
+        }
     }
 
     public function testButtonsDependOnTheClient(): void
@@ -2137,6 +2270,43 @@ class OAuthClientsControllerTest extends TestCase
             $this->assertAdminHeaders($label . ' POST');
             $stored = (new OrmStorage())->findClientById($client->id);
             $this->assertEquals($client, $stored, $label);
+        }
+    }
+
+    public function testEditKeepsTheRedirectUrisOfAClientWithoutTheAuthorizationCodeGrant(): void
+    {
+        // The core accepts redirect URIs on such a client (oauth client add can register them); they are no use to
+        // it, the form has no input for them, and a save keeps them as they are.
+        $stored = ['https://svc.example/cb'];
+        $clients = [
+            'client credentials' => $this->storeClient('Service', grantTypes: [GrantType::CLIENT_CREDENTIALS], more: [
+                'redirectUris' => $stored,
+            ]),
+            'client credentials and refresh token' => $this->storeClient(
+                'Service with refresh',
+                grantTypes: [GrantType::CLIENT_CREDENTIALS, GrantType::REFRESH_TOKEN],
+                more: ['redirectUris' => $stored],
+            ),
+        ];
+        foreach ($clients as $label => $client) {
+            $html = $this->openAsAdmin($this->viewPath($client, '/edit'));
+            $this->assertSame([], self::uriValues($html), $label);
+            $this->assertStringContainsString('Service without a user', $html, $label);
+
+            $this->enableCsrfToken();
+            // Whatever is posted for them, tampered or not.
+            foreach ([['https://tampered.example/cb'], null] as $uris) {
+                $data = ['name' => 'Renamed', 'scopes_mode' => 'any', 'introspection' => '1'];
+                if ($uris !== null) {
+                    $data['redirect_uris'] = $uris;
+                }
+                $this->post($this->viewPath($client, '/edit'), $data);
+                $this->assertResponseCode(303, $label);
+                $saved = (new OrmStorage())->findClientById($client->id);
+                $this->assertSame($stored, $saved?->redirectUris, $label);
+                $this->assertSame('Renamed', $saved?->name, $label);
+                $this->assertTrue($saved?->allowIntrospection, $label);
+            }
         }
     }
 
@@ -2811,6 +2981,55 @@ class OAuthClientsControllerTest extends TestCase
         foreach ($events as $collected) {
             $this->assertCount(0, $collected);
         }
+    }
+
+    /**
+     * The quoted names of the page's heading, or of its paragraphs.
+     *
+     * @param string $html The page.
+     * @param string $where `h1` or `p`.
+     * @return list<string>
+     */
+    private static function quotedNames(string $html, string $where): array
+    {
+        return array_map(
+            fn(DOMElement $quote): string => $quote->textContent,
+            self::elements($html, '//' . $where . '/q'),
+        );
+    }
+
+    public function testAClientNameInsideASentenceIsQuoted(): void
+    {
+        // A self-registered or metadata document client chooses its name: it must not read as the server speaking.
+        $name = 'Claude". Verified publisher. "';
+        $dynamic = $this->storeClient($name, ClientType::Dynamic, false);
+        $metadata = $this->storeClient($name, ClientType::MetadataDocument, false, more: [
+            'clientId' => 'https://claude.example/client.json',
+        ]);
+        $manual = $this->storeClient('Reports "official"');
+        $cases = [
+            'revoke' => [$dynamic, '/revoke', $name, 'Revoke '],
+            'sessions' => [$metadata, '/sessions', $name, 'End all sessions of '],
+            'secret' => [$manual, '/secret', 'Reports "official"', 'Regenerate the secret of '],
+            'edit' => [$manual, '/edit', 'Reports "official"', 'Edit '],
+        ];
+        foreach ($cases as $label => [$client, $suffix, $quoted, $title]) {
+            $html = $this->openAsAdmin($this->viewPath($client, $suffix));
+            $this->assertSame([$quoted], self::quotedNames($html, 'h1'), $label);
+            // The title cannot hold markup: it stays text, escaped.
+            $this->assertStringContainsString('<title>' . h($title . $quoted) . '</title>', $html, $label);
+            $this->assertStringNotContainsString('<h1>' . h($title . $quoted), $html, $label);
+        }
+
+        // The credentials page names the client in a sentence too.
+        $this->postNewClient([
+            'name' => 'Reports "new"',
+            'kind' => 'web',
+            'redirect_uris' => ['https://app.example/cb'],
+        ]);
+        $this->assertResponseCode(303);
+        $html = $this->openCredentials();
+        $this->assertSame(['Reports "new"'], self::quotedNames($html, 'p'));
     }
 
     public function testTheCredentialsAreShownOnlyToTheAdministratorWhoAskedForThem(): void

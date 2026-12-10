@@ -25,6 +25,12 @@ $language = substr((string)I18n::getLocale(), 0, 2);
         td,th{text-align:left;padding:.4rem;border-bottom:1px solid #eee}code{word-break:break-all}
         q{background:#eef2f7;padding:0 .25rem;border-radius:4px}
         label{display:block;margin:.4rem 0}input[type=text],input[type=number],select{padding:.4rem}
+        input[type=checkbox]+label{display:inline}.oauth-field-error{display:block;margin-top:.3rem}
+        .oauth-wide{width:100%;box-sizing:border-box}pre{white-space:pre-wrap;word-break:break-all;margin:0}
+        .oauth-notice{background:#e7f5ec;padding:.6rem .8rem;border-radius:8px}
+        .oauth-actions{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+        .oauth-button,.oauth-actions a{display:inline-block;padding:.5rem 1rem;border-radius:8px;background:#1d4ed8;
+        color:#fff;text-decoration:none}.oauth-actions a:not(.oauth-button){background:#e5e7eb;color:#1d2330}
     </style>
 </head>
 <body>

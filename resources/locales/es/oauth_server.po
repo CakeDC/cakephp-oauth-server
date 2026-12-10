@@ -278,6 +278,9 @@ msgstr "Volver a los clientes"
 msgid "The client {0} is ready. Give these details to whoever sets up the application."
 msgstr "El cliente {0} está listo. Entrega estos datos a quien configure la aplicación."
 
+msgid "The client {0} has a new secret. Give it to whoever sets up the application."
+msgstr "El cliente {0} tiene un secreto nuevo. Entrégaselo a quien configure la aplicación."
+
 msgid "Copy the secret now: it will not be shown again."
 msgstr "Copia el secreto ahora: no se volverá a mostrar."
 
@@ -331,6 +334,21 @@ msgstr "Creado"
 
 msgid "Revoked at"
 msgstr "Revocado el"
+
+msgid "Home page"
+msgstr "Página de inicio"
+
+msgid "Logo URL"
+msgstr "URL del logotipo"
+
+msgid "Metadata fetched"
+msgstr "Metadatos obtenidos el"
+
+msgid "Metadata expires"
+msgstr "Metadatos válidos hasta el"
+
+msgid "Metadata"
+msgstr "Metadatos"
 
 msgid "Public"
 msgstr "Público"

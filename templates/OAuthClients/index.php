@@ -48,13 +48,13 @@ $pageUrl = function (int $page) use ($filters): string {
 };
 ?>
 <h1><?= h(__d('oauth_server', 'OAuth clients')) ?></h1>
-<p>
-    <a href="<?= h($newUrl) ?>"><?= h(__d('oauth_server', 'New client')) ?></a>
+<p class="oauth-actions">
+    <a class="oauth-button" href="<?= h($newUrl) ?>"><?= h(__d('oauth_server', 'New client')) ?></a>
 </p>
 <form method="get" action="<?= h($this->Url->build(['_name' => 'oauth.admin.clients'])) ?>">
     <label>
         <?= h(__d('oauth_server', 'Search by name or client ID')) ?>
-        <input type="text" name="q" value="<?= h($filters['q']) ?>" maxlength="255">
+        <input type="text" name="q" value="<?= h($filters['q']) ?>" maxlength="2048">
     </label>
     <label>
         <?= h(__d('oauth_server', 'Origin')) ?>

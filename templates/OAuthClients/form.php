@@ -15,7 +15,11 @@
  * @var bool $canAddUri Whether to offer "Add another URI".
  * @var array<string, string> $scopeChoices The configured scopes: name => description.
  * @var list<string> $removedScopes Stored scopes that are not configured any more (the edit form); saving drops them.
+ * @var string|null $clientName The name of the client on the edit form, quoted in the heading; null on the new
+ *   client form.
  */
+
+use CakeDC\OAuthServer\View\QuotedName;
 
 $this->assign('title', h($formTitle));
 $kinds = [
@@ -54,9 +58,14 @@ $describedBy = fn(string $field, string $id): string => isset($errors[$field])
     ? ' aria-describedby="' . h($id . '-error') . '" aria-invalid="true"'
     : '';
 $removedScopes ??= [];
+$clientName ??= null;
+// The title holds no markup; the heading quotes the client's name, as every admin page does inside a sentence.
+$heading = $clientName === null
+    ? h($formTitle)
+    : QuotedName::html(__d('oauth_server', 'Edit {0}', QuotedName::PLACEHOLDER), $clientName);
 $checked = fn(bool $on): string => $on ? ' checked' : '';
 ?>
-<h1><?= h($formTitle) ?></h1>
+<h1><?= $heading ?></h1>
 <?= $this->Form->create(null, ['url' => $formAction]) ?>
 <?php if (isset($errors['form'])) : ?>
     <p class="oauth-warning" id="oauth-form-error"><?= h($errors['form']) ?></p>

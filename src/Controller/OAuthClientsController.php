@@ -79,6 +79,11 @@ class OAuthClientsController extends Controller
     private const PAGE_SIZE = 25;
 
     /**
+     * The longest search the list takes: the longest client_id the core resolves, a metadata document URL.
+     */
+    private const MAX_SEARCH = 2048;
+
+    /**
      * The origin filter values and the client type each one stands for.
      *
      * @var array<string, \CakeDC\OAuth\Server\Client\ClientType>
@@ -355,10 +360,11 @@ class OAuthClientsController extends Controller
      * (templates/OAuthClients/form.php, the kind shown as text).
      *
      * A POST takes the name, redirect URIs, scopes and introspection from the form and nothing else (the kind, grant
-     * types and application type stay as the client has them, whatever is posted), and sends them to the core
-     * (`ClientRegistrar::update()`). A POST with `more` shows one more URI row and saves nothing. A refusal shows the
-     * form again, as typed, with the message next to its field. On success the change is logged on the `oauth` scope
-     * (the administrator and the client_id), a notice waits for the client page, and the answer is a 303 to it.
+     * types and application type stay as the client has them, whatever is posted, and so do the redirect URIs of a
+     * client without the authorization code grant), and sends them to the core (`ClientRegistrar::update()`). A POST
+     * with `more` shows one more URI row and saves nothing. A refusal shows the form again, as typed, with the message
+     * next to its field. On success the change is logged on the `oauth` scope (the administrator and the client_id),
+     * a notice waits for the client page, and the answer is a 303 to it.
      *
      * @param string $id The client's internal id (a UUID by the route).
      * @return \Cake\Http\Response|null
@@ -414,6 +420,7 @@ class OAuthClientsController extends Controller
             $form['errors'],
             self::uriRows(count($form['values']['redirect_uris']), $form['rows'], $more),
             $removed,
+            $client->name,
         );
     }
 
@@ -432,8 +439,9 @@ class OAuthClientsController extends Controller
         $updated = $this->server()->clientRegistrar()->update(
             $client,
             $values['name'],
-            // A service has no redirect URIs, whatever was typed.
-            $values['kind'] === 'service' ? [] : $values['redirect_uris'],
+            // Without the authorization code grant the form has no redirect URIs: the stored ones stay, whatever was
+            // posted, as `oauth client edit` refuses to change them.
+            $client->allowsGrant(GrantType::AUTHORIZATION_CODE) ? $values['redirect_uris'] : $client->redirectUris,
             self::scopesFor($values),
             // Introspection needs a secret: ignored for a public client.
             $client->authMethod !== ClientAuthMethod::None && $values['introspection'],
@@ -476,7 +484,7 @@ class OAuthClientsController extends Controller
             // Revoked or gone since it was read.
             throw new NotFoundException();
         }
-        $this->keepCredentials($regenerated['client'], $regenerated['secret']);
+        $this->keepCredentials($regenerated['client'], $regenerated['secret'], true);
         (new CakeLogger())->info('The administrator {admin} regenerated the secret of the OAuth client {client_id}.', [
             'admin' => $this->admin()->subject,
             'client_id' => $regenerated['client']->clientId,
@@ -619,9 +627,10 @@ class OAuthClientsController extends Controller
     }
 
     /**
-     * The kind of the new client form that a client registered by hand corresponds to, the reverse of KINDS: only
-     * client credentials is a service; otherwise a client with a secret is a web application, and a public one is a
-     * mobile or desktop application when its application type says so, a browser application otherwise.
+     * The kind of the new client form that a client registered by hand corresponds to, the reverse of KINDS: without
+     * the authorization code grant it is a service (it has no use for redirect URIs); otherwise a client with a
+     * secret is a web application, and a public one is a mobile or desktop application when its application type
+     * says so, a browser application otherwise.
      *
      * @param \CakeDC\OAuth\Server\Client\Client $client The client.
      * @return string
@@ -629,7 +638,7 @@ class OAuthClientsController extends Controller
     private static function kindOf(Client $client): string
     {
         return match (true) {
-            $client->grantTypes === [GrantType::CLIENT_CREDENTIALS] => 'service',
+            !$client->allowsGrant(GrantType::AUTHORIZATION_CODE) => 'service',
             $client->authMethod !== ClientAuthMethod::None => 'web',
             $client->applicationType === ApplicationType::Native => 'native',
             default => 'browser',
@@ -648,7 +657,7 @@ class OAuthClientsController extends Controller
         $status = $this->request->getQuery('status');
 
         return [
-            'q' => is_string($q) ? mb_substr(trim($q), 0, 255) : '',
+            'q' => is_string($q) ? mb_substr(trim($q), 0, self::MAX_SEARCH) : '',
             'origin' => is_string($origin) && ($origin === 'all' || isset(self::ORIGINS[$origin])) ? $origin : 'all',
             'status' => in_array($status, ['active', 'revoked', 'all'], true) ? (string)$status : 'active',
         ];
@@ -707,9 +716,10 @@ class OAuthClientsController extends Controller
      * credentials are discarded. A client revoked or removed since then shows nothing either, and says so.
      *
      * Sets `client` (the core Client, or null when there is nothing to show), `secret` (its plaintext secret, or null
-     * for a public client and when there is nothing to show), `clientGone` (true when the credentials were for a
-     * client that has been revoked or removed since) and `endpoints` (issuer, authorization, token and metadata URLs,
-     * from the server's settings).
+     * for a public client and when there is nothing to show), `regenerated` (true when the secret was just
+     * regenerated, false when the client was just created or there is nothing to show), `clientGone` (true when the
+     * credentials were for a client that has been revoked or removed since) and `endpoints` (issuer, authorization,
+     * token and metadata URLs, from the server's settings).
      *
      * @return void
      */
@@ -719,6 +729,7 @@ class OAuthClientsController extends Controller
         $config = $this->server()->config();
         $client = null;
         $secret = null;
+        $regenerated = false;
         $gone = false;
         $stored = $this->request->is('get') ? $this->request->getSession()->consume(self::CREDENTIALS_KEY) : null;
         if (
@@ -732,11 +743,13 @@ class OAuthClientsController extends Controller
                 $gone = true;
             } else {
                 $secret = is_string($stored['secret'] ?? null) ? $stored['secret'] : null;
+                $regenerated = ($stored['regenerated'] ?? null) === true;
             }
         }
         $this->set([
             'client' => $client,
             'secret' => $secret,
+            'regenerated' => $regenerated,
             'clientGone' => $gone,
             'endpoints' => [
                 'issuer' => $config->issuer,
@@ -773,7 +786,7 @@ class OAuthClientsController extends Controller
             $kind['applicationType'],
         );
         $client = $created['client'];
-        $this->keepCredentials($client, $created['secret']);
+        $this->keepCredentials($client, $created['secret'], false);
         (new CakeLogger())->info('The administrator {admin} created the OAuth client {client_id}.', [
             'admin' => $this->admin()->subject,
             'client_id' => $client->clientId,
@@ -784,18 +797,21 @@ class OAuthClientsController extends Controller
 
     /**
      * Keeps a client's credentials in the session for the credentials page, with the subject of the administrator
-     * who may see them. The plaintext secret goes to this session key and nowhere else.
+     * who may see them and whether the secret was regenerated (the client is new otherwise). The plaintext secret
+     * goes to this session key and nowhere else.
      *
      * @param \CakeDC\OAuth\Server\Client\Client $client The client.
      * @param string|null $secret Its plaintext secret; null for a public client.
+     * @param bool $regenerated True after a new secret, false after a creation.
      * @return void
      */
-    private function keepCredentials(Client $client, #[SensitiveParameter] ?string $secret): void
+    private function keepCredentials(Client $client, #[SensitiveParameter] ?string $secret, bool $regenerated): void
     {
         $this->request->getSession()->write(self::CREDENTIALS_KEY, [
             'id' => $client->id,
             'secret' => $secret,
             'admin' => $this->admin()->subject,
+            'regenerated' => $regenerated,
         ]);
     }
 
@@ -949,6 +965,7 @@ class OAuthClientsController extends Controller
      * @param array<string, string> $errors Messages by field (see clientErrors()).
      * @param int $rows How many redirect URI inputs to show.
      * @param list<string> $removedScopes The client's stored scopes that are not configured any more.
+     * @param string|null $clientName The name of the client being edited, quoted in the heading; null for a new one.
      * @return \Cake\Http\Response
      */
     private function renderClientForm(
@@ -960,6 +977,7 @@ class OAuthClientsController extends Controller
         array $errors,
         int $rows,
         array $removedScopes = [],
+        ?string $clientName = null,
     ): Response {
         $this->set([
             'formTitle' => $title,
@@ -972,6 +990,7 @@ class OAuthClientsController extends Controller
             'canAddUri' => $rows < self::MAX_URI_ROWS,
             'scopeChoices' => $this->scopeChoices(),
             'removedScopes' => $removedScopes,
+            'clientName' => $clientName,
         ]);
 
         return $this->render('form');

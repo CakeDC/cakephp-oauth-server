@@ -276,6 +276,9 @@ msgstr ""
 msgid "The client {0} is ready. Give these details to whoever sets up the application."
 msgstr ""
 
+msgid "The client {0} has a new secret. Give it to whoever sets up the application."
+msgstr ""
+
 msgid "Copy the secret now: it will not be shown again."
 msgstr ""
 
@@ -328,6 +331,21 @@ msgid "Created"
 msgstr ""
 
 msgid "Revoked at"
+msgstr ""
+
+msgid "Home page"
+msgstr ""
+
+msgid "Logo URL"
+msgstr ""
+
+msgid "Metadata fetched"
+msgstr ""
+
+msgid "Metadata expires"
+msgstr ""
+
+msgid "Metadata"
 msgstr ""
 
 msgid "Public"
