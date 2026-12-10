@@ -7,9 +7,7 @@ use ArrayObject;
 use Cake\Core\Configure;
 use Cake\Event\EventInterface;
 use Cake\Event\EventManager;
-use Cake\Http\ResponseFactory;
 use Cake\Http\ServerRequest;
-use Cake\Http\StreamFactory;
 use Cake\Log\Engine\ArrayLog;
 use Cake\Log\Log;
 use Cake\ORM\Table;
@@ -44,7 +42,8 @@ use DateTimeImmutable;
 use DOMDocument;
 use DOMElement;
 use DOMXPath;
-use PHPUnit\Framework\Attributes\DataProvider;
+use Laminas\Diactoros\ResponseFactory;
+use Laminas\Diactoros\StreamFactory;
 use ReflectionMethod;
 use RuntimeException;
 
@@ -63,7 +62,7 @@ class OAuthClientsControllerTest extends TestCase
      */
     private const CREDENTIALS_KEY = 'OAuthServer.admin.credentials';
 
-    protected array $fixtures = Fixtures::ALL;
+    protected $fixtures = Fixtures::ALL;
 
     private string $settings = '';
 
@@ -344,8 +343,8 @@ class OAuthClientsControllerTest extends TestCase
      * @param callable|null $canManage The setting.
      * @param list<string> $logged What the log entry says.
      * @return void
+     * @dataProvider brokenCanManage
      */
-    #[DataProvider('brokenCanManage')]
     public function testCanManageThatThrowsOrReturnsANonBoolIs403AndLogged(?callable $canManage, array $logged): void
     {
         $this->enableAdmin($canManage);
@@ -1192,8 +1191,8 @@ class OAuthClientsControllerTest extends TestCase
      * @param array<string, mixed> $form What is posted besides the name.
      * @param array<string, mixed> $expected The stored client.
      * @return void
+     * @dataProvider kinds
      */
-    #[DataProvider('kinds')]
     public function testCreatesEachKindOfClient(array $form, array $expected): void
     {
         $before = $this->clientCount();
@@ -1332,8 +1331,8 @@ class OAuthClientsControllerTest extends TestCase
      * @param string $id The input or fieldset the error belongs to.
      * @param string $message The error.
      * @return void
+     * @dataProvider wrongForms
      */
-    #[DataProvider('wrongForms')]
     public function testEveryWrongFieldIsAnErrorNextToItNeverA500(array $form, string $id, string $message): void
     {
         $before = $this->clientCount();
@@ -2081,8 +2080,8 @@ class OAuthClientsControllerTest extends TestCase
      * @param bool $uris Whether the form has redirect URI inputs.
      * @param bool $introspection Whether the form offers introspection.
      * @return void
+     * @dataProvider editableKinds
      */
-    #[DataProvider('editableKinds')]
     public function testTheEditFormShowsTheKindAsText(
         bool $confidential,
         array $grants,
@@ -2223,8 +2222,8 @@ class OAuthClientsControllerTest extends TestCase
     /**
      * @param array<string, mixed> $form The wrong part of the form.
      * @return void
+     * @dataProvider malformedUris
      */
-    #[DataProvider('malformedUris')]
     public function testMalformedUriInputIsAFieldError(array $form): void
     {
         $client = $this->storeClient('Old');
@@ -2661,7 +2660,9 @@ class OAuthClientsControllerTest extends TestCase
         ];
     }
 
-    #[DataProvider('revocableClients')]
+    /**
+     * @dataProvider revocableClients
+     */
     public function testRevokeEndsEveryTokenAndMarksTheClient(ClientType $type, bool $confidential): void
     {
         $events = self::collectEvents('OAuthServer.clientRevoked');
@@ -2935,8 +2936,8 @@ class OAuthClientsControllerTest extends TestCase
      * @param string $operation `secret`, `revoke` or `sessions`.
      * @param string $refusal `canManage` or `csrf`.
      * @return void
+     * @dataProvider refusedChanges
      */
-    #[DataProvider('refusedChanges')]
     public function testARefusedChangeLeavesTheClientItsSecretAndItsTokens(string $operation, string $refusal): void
     {
         $events = [
@@ -2953,7 +2954,7 @@ class OAuthClientsControllerTest extends TestCase
         $this->storeToken($client, '2');
         $tokens = fn(): array => $this->fetchTable('CakeDC/OAuthServer.OauthTokens')->find()
             ->where(['oauth_client_id' => $client->id])
-            ->orderBy(['id' => 'ASC'])
+            ->order(['id' => 'ASC'])
             ->disableHydration()
             ->toArray();
         $before = $tokens();

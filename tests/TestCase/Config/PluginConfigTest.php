@@ -311,8 +311,8 @@ class PluginConfigTest extends TestCase
 
     /**
      * @param array<string, mixed> $admin
+     * @dataProvider badAdminSettings
      */
-    #[DataProvider('badAdminSettings')]
     public function testAdminRejectsAnUnknownKeyAndWrongTypes(array $admin, string $expected): void
     {
         $this->expectException(InvalidArgumentException::class);
