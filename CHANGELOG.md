@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.1.0 (unreleased)
+
+Client administration in the browser, and the matching commands. Nothing changes for an application that does not
+enable it: the new setting is off by default, no route is added and the existing commands behave as before.
+
+- New admin pages, below `<routePrefix>/admin/clients`, to list, create, edit and revoke clients, regenerate a
+  secret and end all the sessions of a metadata document client. They are off until you set
+  `OAuthServer.admin.enabled` and a `canManage` callable that says who may use them; `oauth check` has an
+  `Admin pages` line for it. See `docs/admin.md`, including what your RBAC or authorization has to allow for the
+  controller `OAuthClients`.
+- New setting `OAuthServer.admin` with `enabled`, `canManage` and `layout`.
+- New commands `oauth client edit` and `oauth client secret`. `oauth client revoke` now goes through the core, as
+  the admin pages do, so it also dispatches `OAuthServer.clientRevoked`.
+- New events `OAuthServer.clientUpdated`, `OAuthServer.clientSecretRegenerated` and `OAuthServer.clientRevoked`.
+  Every change made on the pages is also logged on the `oauth` scope.
+- Spanish translations of the new pages.
+- Requires `cakedc/oauth-server` ^1.3.
+
 ## 2.0.0 (2026-12-08)
 
 The 2.x line is 1.0.1 with a new number, so that 1.x is CakePHP 4 and 2.x is CakePHP 5, as in `cakedc/cakephp-mcp`.

@@ -1,12 +1,14 @@
 # Commands
 
-The plugin registers six commands, all run with `bin/cake` (inside DDEV: `ddev exec bin/cake ...`). The
+The plugin registers eight commands, all run with `bin/cake` (inside DDEV: `ddev exec bin/cake ...`). The
 commands use the same configuration and storage as the web endpoints.
 
 | Command | Purpose |
 | --- | --- |
 | `oauth client add` | Register a client by hand |
 | `oauth client list` | List the clients |
+| `oauth client edit` | Change the name, redirect URIs, scopes or introspection of a client |
+| `oauth client secret` | Give a client a new secret |
 | `oauth client revoke` | Revoke a client and its tokens |
 | `oauth token revoke` | Revoke the tokens of a person or a client |
 | `oauth prune` | Delete expired data |
@@ -79,19 +81,75 @@ Client id   Name (declared)       Hosts                Type         Authenticati
 
 (The real output is drawn as a table with borders.)
 
+## oauth client edit
+
+```bash
+bin/cake oauth client edit CLIENT_ID [--name NAME] [--redirect-uri URI]... [--add-redirect-uri URI]...
+    [--remove-redirect-uri URI]... [--scope SCOPE]... [--any-scope] [--introspection | --no-introspection]
+```
+
+Changes a client registered by hand. What you do not pass keeps its stored value. The kind and the grants never
+change.
+
+| Option | Meaning |
+| --- | --- |
+| `--name` | The new display name, with the same rules as in `oauth client add` |
+| `--redirect-uri` | Replaces the redirect URIs with these. Repeat for more |
+| `--add-redirect-uri` | Adds a redirect URI when it is not there. Repeat for more |
+| `--remove-redirect-uri` | Removes a redirect URI. One that is not there is an error and nothing changes. Repeat for more |
+| `--scope` | Replaces the scopes the client may get. Repeat for more |
+| `--any-scope` | The client may get any scope the resources declare. Not with `--scope` |
+| `--introspection` / `--no-introspection` | Allow or stop allowing `/introspect`. Not both. Confidential clients only |
+
+The changes apply in this order: the name, the replacement of the URIs, the additions, the removals. On success it
+prints the client as it is now:
+
+```
+client_id: 0b6f0a3c...
+name: Reporting dashboard
+redirect_uris: https://dashboard.example.com/oauth/callback
+scopes: (any)
+introspection: no
+```
+
+Without any option it prints `Nothing changed: pass at least one option to edit the client.` and exits with code 0.
+An unknown id, a client that cannot be edited (self-registered, metadata document or revoked), a combination of
+options that contradict each other or a value the core refuses (the message names the redirect URI) prints the
+error, exits with a non-zero code and changes nothing.
+
+## oauth client secret
+
+```bash
+bin/cake oauth client secret CLIENT_ID
+```
+
+Gives a confidential client registered by hand a new secret. The old one stops working at once, and the tokens
+already issued stay valid. The new secret is printed once:
+
+```
+client_id: 0b6f0a3c...
+client_secret: (the new secret, shown once)
+Store it now: it is not shown again.
+```
+
+The last line is a warning and goes to standard error, as in `oauth client add`. A public client, a client that was
+not registered by hand, a revoked one and an unknown id print an error and exit with a non-zero code.
+
 ## oauth client revoke
 
 ```bash
 bin/cake oauth client revoke CLIENT_ID
 ```
 
-Marks the client revoked, forever, and revokes every token it holds:
+Marks the client revoked, forever, and revokes every token it holds. It goes through the core's client registrar,
+as the [admin pages](admin.md) do, and dispatches `OAuthServer.clientRevoked`:
 
 ```
 Revoked the client and 3 token(s).
 ```
 
-An unknown id prints `No client with that id.` and exits with a non-zero code.
+An unknown id prints `No client with that id.` and exits with a non-zero code. This is also the only way to revoke
+a client that comes from a metadata document: the admin pages only end its sessions.
 
 ## oauth token revoke
 
@@ -173,6 +231,7 @@ when any check fails, so it is suitable for a deployment pipeline.
 [PASS] RBAC: cakedc/users is not loaded
 [PASS] Rate limiting: cache "default"
 [PASS] Client metadata documents: enabled
+[PASS] Admin pages: disabled
 [PASS] Logging: the "oauth" log engine is configured
 ```
 
@@ -192,6 +251,7 @@ when any check fails, so it is suitable for a deployment pipeline.
 | RBAC | Only with `CakeDC/Users`: RBAC denies the OAuth endpoints (fail). See [cakedc-users](cakedc-users.md#what-oauth-check-says) |
 | Rate limiting | `rateLimit.cache` is `null` (warn: the token endpoints are not throttled), the named cache configuration does not exist (fail), or it uses the `Array` or `Null` engine, which keeps nothing from one request to the next (warn: nothing is throttled) |
 | Client metadata documents | Metadata documents are enabled but `ext-curl` is missing (fail), or `rateLimit.cache` is `null` or an `Array` or `Null` engine, so there is no fetch budget and no negative cache (warn) |
+| Admin pages | `OAuthServer.admin.enabled` is `true` without `OAuthServer.admin.canManage` (fail: nobody could use the pages). Prints `disabled`, or the path the pages are under |
 | Logging | No log engine receives the `oauth` scope (warn) |
 
 No configuration breaks `bin/cake`: with an invalid one the routes are still connected (see
