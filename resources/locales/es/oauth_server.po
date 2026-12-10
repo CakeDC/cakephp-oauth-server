@@ -118,3 +118,9 @@ msgstr "Crear token"
 
 msgid "The authorization service is not available right now. Try again later."
 msgstr "El servicio de autorización no está disponible en este momento. Inténtalo de nuevo más tarde."
+
+msgid "You are not allowed to manage OAuth clients."
+msgstr "No tienes permiso para administrar clientes OAuth."
+
+msgid "OAuth clients"
+msgstr "Clientes OAuth"

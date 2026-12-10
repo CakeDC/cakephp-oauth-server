@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace CakeDC\OAuthServer\Controller;
 
 use Cake\Controller\Controller;
-use Cake\Http\Exception\ServiceUnavailableException;
 use Cake\Http\Response;
 use Cake\Http\ResponseFactory;
 use Cake\Http\StreamFactory;
@@ -12,7 +11,6 @@ use Cake\Routing\Router;
 use CakeDC\OAuth\Server\AuthorizationServer;
 use CakeDC\OAuth\Server\Http\HttpResponder;
 use CakeDC\OAuthServer\Config\PluginConfig;
-use CakeDC\OAuthServer\Log\CakeLogger;
 use CakeDC\OAuthServer\Server\ServerFactory;
 use CakeDC\OAuthServer\View\PageCsp;
 use Closure;
@@ -31,6 +29,8 @@ use Throwable;
  */
 class OAuthController extends Controller
 {
+    use ServerUnavailableTrait;
+
     /**
      * Seconds a client is asked to wait while the endpoints are unavailable.
      */
@@ -178,18 +178,9 @@ class OAuthController extends Controller
         if (!$page && $this->request->getMethod() === 'OPTIONS') {
             return $this->toCakeResponse($responder->preflight());
         }
-        (new CakeLogger())->error(
-            'The OAuth endpoint {path} is unavailable: the OAuth server configuration is invalid. {message}',
-            [
-                'path' => $this->request->getUri()->getPath(),
-                'message' => $error->getMessage(),
-                'exception' => $error,
-            ],
-        );
+        $this->logUnavailable($error);
         if ($page) {
-            throw new ServiceUnavailableException(
-                __d('oauth_server', 'The authorization service is not available right now. Try again later.'),
-            );
+            throw $this->unavailablePage();
         }
 
         return $this->toCakeResponse($responder->withCors($responder->json(

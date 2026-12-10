@@ -116,3 +116,9 @@ msgstr ""
 
 msgid "The authorization service is not available right now. Try again later."
 msgstr ""
+
+msgid "You are not allowed to manage OAuth clients."
+msgstr ""
+
+msgid "OAuth clients"
+msgstr ""

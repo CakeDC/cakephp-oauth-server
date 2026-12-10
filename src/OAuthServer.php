@@ -76,11 +76,12 @@ final class OAuthServer
      * TokenAuthenticator); a request that was not routed yet (CSRF middleware before RoutingMiddleware) is never
      * skipped there.
      *
-     * The consent and connections pages are session pages and are never skipped, whatever the request carries, and
-     * neither is the application's login page (`OAuthServer.login.url`) when the token paths cover it: its path, and
-     * for a URL array also every route to the same action (plugin, prefix, controller, action and the positional
-     * values the array gives), such as a fallback route. Paths are compared after the normalisation the router
-     * applies, and a path with `%2F`, an empty segment or `.` / `..` segments is never skipped.
+     * The consent and connections pages, and the client admin pages (`{prefix}/admin` and below), are session pages
+     * and are never skipped, whatever the request carries, and neither is the application's login page
+     * (`OAuthServer.login.url`) when the token paths cover it: its path, and for a URL array also every route to the
+     * same action (plugin, prefix, controller, action and the positional values the array gives), such as a fallback
+     * route. Paths are compared after the normalisation the router applies, and a path with `%2F`, an empty segment
+     * or `.` / `..` segments is never skipped.
      *
      * It never throws and never builds the server. The client endpoints are found where the plugin connected them,
      * so they are skipped with any configuration, a broken one included (they then answer 503). When the resources,
@@ -129,6 +130,11 @@ final class OAuthServer
             if (strtolower($path) === strtolower((string)RequestPaths::normalize($prefix . '/' . $page))) {
                 return false;
             }
+        }
+        // The client admin pages are session pages too, whatever the token paths cover.
+        $admin = RequestPaths::normalize($prefix . '/admin');
+        if ($admin !== null && RequestPaths::within(strtolower($path), [strtolower($admin)])) {
+            return false;
         }
         $bearer = self::carriesBearerOfThisServer($request, $config);
         if (!$bearer && !self::carriesNoCredential($request, $config)) {

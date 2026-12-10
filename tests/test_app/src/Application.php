@@ -13,6 +13,7 @@ use Authorization\AuthorizationService;
 use Authorization\AuthorizationServiceInterface;
 use Authorization\AuthorizationServiceProviderInterface;
 use Authorization\Middleware\AuthorizationMiddleware;
+use Authorization\Middleware\RequestAuthorizationMiddleware;
 use Authorization\Policy\MapResolver;
 use Cake\Core\Configure;
 use Cake\Error\Middleware\ErrorHandlerMiddleware;
@@ -20,15 +21,20 @@ use Cake\Http\BaseApplication;
 use Cake\Http\Middleware\BodyParserMiddleware;
 use Cake\Http\Middleware\CsrfProtectionMiddleware;
 use Cake\Http\MiddlewareQueue;
+use Cake\Http\ServerRequest;
 use Cake\Routing\Middleware\RoutingMiddleware;
 use Cake\Routing\RouteBuilder;
 use CakeDC\OAuthServer\OAuthServer;
 use CakeDC\OAuthServer\OAuthServerPlugin;
+use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use Psr\Http\Server\RequestHandlerInterface;
+use TestApp\Policy\RequestPolicy;
 
 /**
  * A host application with the usual middleware: CSRF, session authentication, the plugin's token
- * authenticator and an authorization middleware that requires a check on every action.
+ * authenticator and an authorization middleware that requires a check on every action. The client admin pages are
+ * checked by a request policy, as a host lets its administrators in.
  */
 class Application extends BaseApplication implements
     AuthenticationServiceProviderInterface,
@@ -60,7 +66,17 @@ class Application extends BaseApplication implements
             ->add(new AuthorizationMiddleware($this, [
                 'requireAuthorizationCheck' => true,
                 'identityAttribute' => Configure::read('TestApp.identityAttribute', 'identity'),
-            ]));
+            ]))
+            ->add(function (ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface {
+                $params = $request->getAttribute('params');
+                if (is_array($params) && ($params['controller'] ?? null) === 'OAuthClients') {
+                    return (new RequestAuthorizationMiddleware([
+                        'identityAttribute' => Configure::read('TestApp.identityAttribute', 'identity'),
+                    ]))->process($request, $handler);
+                }
+
+                return $handler->handle($request);
+            });
     }
 
     /**
@@ -118,6 +134,6 @@ class Application extends BaseApplication implements
      */
     public function getAuthorizationService(ServerRequestInterface $request): AuthorizationServiceInterface
     {
-        return new AuthorizationService(new MapResolver());
+        return new AuthorizationService(new MapResolver([ServerRequest::class => new RequestPolicy()]));
     }
 }

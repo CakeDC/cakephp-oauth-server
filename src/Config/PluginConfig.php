@@ -671,6 +671,22 @@ final class PluginConfig
     }
 
     /**
+     * Whether the client admin pages get their routes: `OAuthServer.admin.enabled` is true.
+     *
+     * Read on its own, like lenientRouting(), and never throws: with an invalid setting elsewhere in the
+     * configuration, the admin section included, the pages keep their routes and answer 503 (the reason goes to the
+     * `oauth` log) instead of 404. Only `true` connects them; any other value connects nothing.
+     *
+     * @return bool
+     */
+    public function adminEnabled(): bool
+    {
+        $section = $this->settings['admin'] ?? null;
+
+        return is_array($section) && ($section['enabled'] ?? null) === true;
+    }
+
+    /**
      * The Cake cache configuration for rate limiting; null disables it.
      *
      * @return string|null

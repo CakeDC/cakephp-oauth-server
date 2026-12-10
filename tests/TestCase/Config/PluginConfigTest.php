@@ -319,6 +319,20 @@ class PluginConfigTest extends TestCase
         (new PluginConfig(['admin' => $admin]))->validatePluginSettings();
     }
 
+    public function testAdminEnabledIsReadOnItsOwnAndNeverThrows(): void
+    {
+        $this->assertFalse((new PluginConfig([]))->adminEnabled());
+        $this->assertFalse((new PluginConfig(['admin' => ['enabled' => false]]))->adminEnabled());
+        $this->assertTrue((new PluginConfig(['admin' => ['enabled' => true]]))->adminEnabled());
+        // The rest of the section may be broken: the routes still go where the pages answer 503.
+        $this->assertTrue((new PluginConfig(['admin' => ['enabled' => true, 'typo' => 1]]))->adminEnabled());
+        // Only true switches them on.
+        foreach (['yes', 1, 'true', null] as $enabled) {
+            $this->assertFalse((new PluginConfig(['admin' => ['enabled' => $enabled]]))->adminEnabled());
+        }
+        $this->assertFalse((new PluginConfig(['admin' => 'on']))->adminEnabled());
+    }
+
     public function testCimdRateLimitPassesThroughToTheCore(): void
     {
         $config = new PluginConfig([
