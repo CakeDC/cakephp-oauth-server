@@ -153,22 +153,17 @@ class OAuthServerPlugin extends BasePlugin
         }
         foreach ($paths as $action => $path) {
             $defaults = ['plugin' => 'CakeDC/OAuthServer', 'controller' => 'OAuth', 'action' => $action];
-            try {
-                $routes->connect($path, $defaults, ['_name' => 'oauth.' . $action]);
-            } catch (DuplicateNamedRouteException) { // @phpstan-ignore catch.neverThrown (connect() does not declare it)
-                // CakePHP 4 connects the routes of the plugins for every request and command of a test on top of
-                // those already there, and refuses a name twice before it adds the route.
-                $routes->connect($path, $defaults);
-            }
+            self::connect($routes, $path, $defaults, ['_name' => 'oauth.' . $action]);
         }
         if (!$config->adminEnabled()) {
             return;
         }
         $admin = ['plugin' => 'CakeDC/OAuthServer', 'controller' => 'OAuthClients'];
         $clients = $routing['prefix'] . '/admin/clients';
-        $routes->connect($clients, $admin + ['action' => 'index'], ['_name' => 'oauth.admin.clients']);
+        self::connect($routes, $clients, $admin + ['action' => 'index'], ['_name' => 'oauth.admin.clients']);
         foreach (['new' => 'add', 'credentials' => 'credentials'] as $path => $action) {
-            $routes->connect(
+            self::connect(
+                $routes,
                 $clients . '/' . $path,
                 $admin + ['action' => $action],
                 ['_name' => 'oauth.admin.clients.' . $action],
@@ -183,11 +178,34 @@ class OAuthServerPlugin extends BasePlugin
             'sessions' => '/sessions',
         ];
         foreach ($client as $action => $path) {
-            $routes->connect(
+            self::connect(
+                $routes,
                 $clients . '/{id}' . $path,
                 $admin + ['action' => $action],
                 ['_name' => 'oauth.admin.clients.' . $action, 'pass' => ['id'], 'id' => RouteBuilder::UUID],
             );
+        }
+    }
+
+    /**
+     * Connects a route with its name, or without it when the name is taken.
+     *
+     * CakePHP 4 connects the routes of the plugins for every request and command of a test on top of those already
+     * there, and refuses a name twice before it adds the route. The route is still connected, so it keeps matching.
+     *
+     * @param \Cake\Routing\RouteBuilder $routes The builder.
+     * @param string $path The route's path.
+     * @param array<string, mixed> $defaults Its defaults.
+     * @param array<string, mixed> $options Its options, with its `_name`.
+     * @return void
+     */
+    private static function connect(RouteBuilder $routes, string $path, array $defaults, array $options): void
+    {
+        try {
+            $routes->connect($path, $defaults, $options);
+        } catch (DuplicateNamedRouteException) { // @phpstan-ignore catch.neverThrown (connect() does not declare it)
+            unset($options['_name']);
+            $routes->connect($path, $defaults, $options);
         }
     }
 
