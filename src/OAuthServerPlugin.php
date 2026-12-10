@@ -16,8 +16,10 @@ use Cake\Routing\RouteBuilder;
 use CakeDC\OAuth\Server\AuthorizationServer;
 use CakeDC\OAuthServer\Command\OAuthCheckCommand;
 use CakeDC\OAuthServer\Command\OAuthClientAddCommand;
+use CakeDC\OAuthServer\Command\OAuthClientEditCommand;
 use CakeDC\OAuthServer\Command\OAuthClientListCommand;
 use CakeDC\OAuthServer\Command\OAuthClientRevokeCommand;
+use CakeDC\OAuthServer\Command\OAuthClientSecretCommand;
 use CakeDC\OAuthServer\Command\OAuthPruneCommand;
 use CakeDC\OAuthServer\Command\OAuthTokenRevokeCommand;
 use CakeDC\OAuthServer\Config\PluginConfig;
@@ -186,8 +188,10 @@ class OAuthServerPlugin extends BasePlugin
     {
         return $commands
             ->add('oauth client add', OAuthClientAddCommand::class)
+            ->add('oauth client edit', OAuthClientEditCommand::class)
             ->add('oauth client list', OAuthClientListCommand::class)
             ->add('oauth client revoke', OAuthClientRevokeCommand::class)
+            ->add('oauth client secret', OAuthClientSecretCommand::class)
             ->add('oauth token revoke', OAuthTokenRevokeCommand::class)
             ->add('oauth prune', OAuthPruneCommand::class)
             ->add('oauth check', OAuthCheckCommand::class);
