@@ -3,13 +3,16 @@ declare(strict_types=1);
 
 namespace CakeDC\OAuthServer\Test\TestCase;
 
+use Cake\Core\Configure;
 use Cake\Routing\Router;
 use Cake\TestSuite\TestCase;
 use CakeDC\OAuthServer\Authenticator\OAuthServerTokenAuthenticator;
 use CakeDC\OAuthServer\Authenticator\TokenAuthenticator;
 use CakeDC\OAuthServer\Authenticator\UsersOneTimeTokenAuthenticator;
 use CakeDC\OAuthServer\Config\PluginConfig;
+use CakeDC\OAuthServer\Controller\OAuthClientsController;
 use CakeDC\OAuthServer\Controller\OAuthController;
+use CakeDC\OAuthServer\Controller\ServerUnavailableTrait;
 use CakeDC\OAuthServer\Database\Type\UtcDateTimeType;
 use CakeDC\OAuthServer\Event\CakeEventDispatcher;
 use CakeDC\OAuthServer\Http\RequestPaths;
@@ -45,7 +48,7 @@ class PublicApiTest extends TestCase
             CakeConsentRenderer::class, CakeErrorPageRenderer::class, UsersIntegration::class,
             PluginMessagesLoader::class, UtcDateTimeType::class, RbacPermissionsProvider::class,
             CakeEventDispatcher::class, CakeLogger::class, RequestPaths::class, UsersOneTimeTokenAuthenticator::class,
-            OAuthController::class, PageCsp::class,
+            OAuthController::class, PageCsp::class, OAuthClientsController::class, ServerUnavailableTrait::class,
         ];
         foreach ($internal as $class) {
             $this->assertStringContainsString('@internal', (string)(new ReflectionClass($class))->getDocComment(), $class);
@@ -94,6 +97,7 @@ class PublicApiTest extends TestCase
 
     public function testTheRoutesAreNamed(): void
     {
+        Configure::write('OAuthServer.admin', ['enabled' => true, 'canManage' => fn(): bool => false]);
         Router::reload();
         (new OAuthServerPlugin())->routes(Router::createRouteBuilder('/'));
         $names = [
@@ -104,9 +108,24 @@ class PublicApiTest extends TestCase
             'oauth.revoke' => '/oauth/revoke',
             'oauth.introspect' => '/oauth/introspect',
             'oauth.connections' => '/oauth/connections',
+            'oauth.admin.clients' => '/oauth/admin/clients',
+            'oauth.admin.clients.add' => '/oauth/admin/clients/new',
+            'oauth.admin.clients.credentials' => '/oauth/admin/clients/credentials',
         ];
         foreach ($names as $name => $path) {
             $this->assertSame($path, Router::url(['_name' => $name]), $name);
+        }
+        $id = '0b5b2a3e-1f6d-4c1e-9a55-3f1f2a8d4c7e';
+        $client = [
+            'oauth.admin.clients.view' => '',
+            'oauth.admin.clients.edit' => '/edit',
+            'oauth.admin.clients.secret' => '/secret',
+            'oauth.admin.clients.revoke' => '/revoke',
+            'oauth.admin.clients.sessions' => '/sessions',
+        ];
+        foreach ($client as $name => $suffix) {
+            $url = Router::url(['_name' => $name, 'id' => $id]);
+            $this->assertSame('/oauth/admin/clients/' . $id . $suffix, $url, $name);
         }
     }
 }

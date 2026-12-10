@@ -16,8 +16,10 @@ use Cake\Routing\RouteBuilder;
 use CakeDC\OAuth\Server\AuthorizationServer;
 use CakeDC\OAuthServer\Command\OAuthCheckCommand;
 use CakeDC\OAuthServer\Command\OAuthClientAddCommand;
+use CakeDC\OAuthServer\Command\OAuthClientEditCommand;
 use CakeDC\OAuthServer\Command\OAuthClientListCommand;
 use CakeDC\OAuthServer\Command\OAuthClientRevokeCommand;
+use CakeDC\OAuthServer\Command\OAuthClientSecretCommand;
 use CakeDC\OAuthServer\Command\OAuthPruneCommand;
 use CakeDC\OAuthServer\Command\OAuthTokenRevokeCommand;
 use CakeDC\OAuthServer\Config\PluginConfig;
@@ -120,19 +122,23 @@ class OAuthServerPlugin extends BasePlugin
 
     /**
      * Connects the metadata document and the endpoints, named `oauth.metadata`, `oauth.authorize`, `oauth.token`,
-     * `oauth.register`, `oauth.revoke`, `oauth.introspect` and `oauth.connections`.
+     * `oauth.register`, `oauth.revoke`, `oauth.introspect` and `oauth.connections`; with `OAuthServer.admin.enabled`,
+     * also the client admin pages below `{prefix}/admin/clients`, named `oauth.admin.clients` and
+     * `oauth.admin.clients.*` (each answers GET and POST; a client's pages take its internal id, a UUID).
      *
      * Never throws, on the web or the command line: with an invalid configuration the routes are connected where
-     * the settings that can still be read put them (see PluginConfig::lenientRouting()), the endpoints answer 503
-     * and log the reason, and the rest of the application and `bin/cake` keep working. The paths do not depend on
-     * the secret, so a missing or weak `Security.salt` changes nothing here.
+     * the settings that can still be read put them (see PluginConfig::lenientRouting() and
+     * PluginConfig::adminEnabled()), the endpoints answer 503 and log the reason, and the rest of the application
+     * and `bin/cake` keep working. The paths do not depend on the secret, so a missing or weak `Security.salt`
+     * changes nothing here.
      *
      * @param \Cake\Routing\RouteBuilder $routes The builder.
      * @return void
      */
     public function routes(RouteBuilder $routes): void
     {
-        $routing = PluginConfig::fromConfigure()->lenientRouting();
+        $config = PluginConfig::fromConfigure();
+        $routing = $config->lenientRouting();
         $defaults = ['plugin' => 'CakeDC/OAuthServer', 'controller' => 'OAuth'];
         $routes->connect($routing['metadata'], $defaults + ['action' => 'metadata'], ['_name' => 'oauth.metadata']);
         foreach (['authorize', 'token', 'register', 'revoke', 'introspect', 'connections'] as $action) {
@@ -140,6 +146,34 @@ class OAuthServerPlugin extends BasePlugin
                 $routing['prefix'] . '/' . $action,
                 $defaults + ['action' => $action],
                 ['_name' => 'oauth.' . $action],
+            );
+        }
+        if (!$config->adminEnabled()) {
+            return;
+        }
+        $admin = ['plugin' => 'CakeDC/OAuthServer', 'controller' => 'OAuthClients'];
+        $clients = $routing['prefix'] . '/admin/clients';
+        $routes->connect($clients, $admin + ['action' => 'index'], ['_name' => 'oauth.admin.clients']);
+        foreach (['new' => 'add', 'credentials' => 'credentials'] as $path => $action) {
+            $routes->connect(
+                $clients . '/' . $path,
+                $admin + ['action' => $action],
+                ['_name' => 'oauth.admin.clients.' . $action],
+            );
+        }
+        // A client's pages, by its internal id.
+        $client = [
+            'view' => '',
+            'edit' => '/edit',
+            'secret' => '/secret',
+            'revoke' => '/revoke',
+            'sessions' => '/sessions',
+        ];
+        foreach ($client as $action => $path) {
+            $routes->connect(
+                $clients . '/{id}' . $path,
+                $admin + ['action' => $action],
+                ['_name' => 'oauth.admin.clients.' . $action, 'pass' => ['id'], 'id' => RouteBuilder::UUID],
             );
         }
     }
@@ -154,8 +188,10 @@ class OAuthServerPlugin extends BasePlugin
     {
         return $commands
             ->add('oauth client add', OAuthClientAddCommand::class)
+            ->add('oauth client edit', OAuthClientEditCommand::class)
             ->add('oauth client list', OAuthClientListCommand::class)
             ->add('oauth client revoke', OAuthClientRevokeCommand::class)
+            ->add('oauth client secret', OAuthClientSecretCommand::class)
             ->add('oauth token revoke', OAuthTokenRevokeCommand::class)
             ->add('oauth prune', OAuthPruneCommand::class)
             ->add('oauth check', OAuthCheckCommand::class);

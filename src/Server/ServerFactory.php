@@ -71,7 +71,6 @@ final class ServerFactory
         // Every invalid setting keeps the server from being built, also the ones only the plugin reads.
         $this->config->validatePluginSettings();
         $users = $this->userProvider();
-        $login = $this->config->login();
         $services = self::$replacements;
         $cache = $this->config->rateLimitCache();
         $clock = $services['clock'] ?? null;
@@ -82,13 +81,7 @@ final class ServerFactory
             $this->config->serverConfig(),
             new OrmStorage(),
             $users,
-            new SessionUserContext(
-                $users,
-                $login['url'],
-                $login['redirectParam'],
-                $login['identityAttribute'],
-                $users instanceof OrmUserProvider ? $users->keyField(...) : 'id',
-            ),
+            $this->userContext($users),
             new ResponseFactory(),
             new StreamFactory(),
             events: new CakeEventDispatcher(),
@@ -101,6 +94,29 @@ final class ServerFactory
             connectionsRenderer: new CakeConnectionsRenderer($request, $this->config->connectionsLayout()),
             errorPageRenderer: new CakeErrorPageRenderer($request, $this->config->consentLayout()),
             clientIp: self::clientIp(...),
+        );
+    }
+
+    /**
+     * The person signed in with the application's browser login, as the consent and connections pages find them:
+     * reloaded through $users, sent to the configured login page when there is none.
+     *
+     * @param \CakeDC\OAuth\Server\Owner\UserProviderInterface|null $users Reloads people; the configured provider
+     *   when null.
+     * @return \CakeDC\OAuthServer\Identity\SessionUserContext
+     * @throws \InvalidArgumentException For an invalid user provider setting.
+     */
+    public function userContext(?UserProviderInterface $users = null): SessionUserContext
+    {
+        $users ??= $this->userProvider();
+        $login = $this->config->login();
+
+        return new SessionUserContext(
+            $users,
+            $login['url'],
+            $login['redirectParam'],
+            $login['identityAttribute'],
+            $users instanceof OrmUserProvider ? $users->keyField(...) : 'id',
         );
     }
 

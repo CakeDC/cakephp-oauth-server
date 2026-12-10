@@ -137,9 +137,10 @@ The consent page needs a person who is signed in. If your application has no log
 - [Users](docs/users.md): who may sign in, who may authorize, service identities
 - [cakedc/users](docs/cakedc-users.md): the plug and play integration
 - [Protecting APIs](docs/protecting-apis.md): the token authenticator and scope checks
+- [Admin pages](docs/admin.md): register, edit and revoke clients in the browser
 - [Pages](docs/pages.md): consent and connections pages, layouts, templates, translations
 - [Commands](docs/commands.md): the `oauth` console commands
-- [Events](docs/events.md): the six events and an audit log listener
+- [Events](docs/events.md): the events and an audit log listener
 - [Testing](docs/testing.md): `OAuthTestTrait`
 - [MCP](docs/mcp.md): protecting a `cakedc/cakephp-mcp` server
 - [Deployment](docs/deployment.md): https, proxies, subdirectories, nginx

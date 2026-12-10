@@ -7,6 +7,7 @@ use Cake\Http\ServerRequest;
 use Cake\TestSuite\TestCase;
 use CakeDC\OAuthServer\Config\PluginConfig;
 use CakeDC\OAuthServer\Identity\OrmUserProvider;
+use CakeDC\OAuthServer\Identity\SessionUserContext;
 use CakeDC\OAuthServer\Server\ServerFactory;
 use CakeDC\OAuthServer\Test\Support\StubUserProvider;
 use InvalidArgumentException;
@@ -68,6 +69,33 @@ class ServerFactoryTest extends TestCase
                 $this->assertStringContainsString('OAuthServer.userProvider.className', $e->getMessage());
             }
         }
+    }
+
+    /**
+     * @return void
+     */
+    public function testTheUserContextSendsPeopleToTheConfiguredLogin(): void
+    {
+        $factory = new ServerFactory(new PluginConfig(['login' => ['url' => '/sign-in', 'redirectParam' => 'next']]));
+
+        $context = $factory->userContext();
+
+        $this->assertInstanceOf(SessionUserContext::class, $context);
+        $this->assertSame(
+            '/sign-in?next=%2Foauth%2Fadmin%2Fclients',
+            $context->loginResponse(new ServerRequest(), '/oauth/admin/clients')->getHeaderLine('Location'),
+        );
+    }
+
+    /**
+     * @return void
+     */
+    public function testTheUserContextReloadsPeopleWithTheConfiguredProvider(): void
+    {
+        // The stub provider knows nobody, so even a signed in session has no owner.
+        $request = (new ServerRequest())->withAttribute('identity', ['id' => 1]);
+
+        $this->assertNull($this->factory(new StubUserProvider())->userContext()->currentOwner($request));
     }
 
     /**

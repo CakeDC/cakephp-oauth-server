@@ -1,12 +1,14 @@
 # Commands
 
-The plugin registers six commands, all run with `bin/cake` (inside DDEV: `ddev exec bin/cake ...`). The
+The plugin registers eight commands, all run with `bin/cake` (inside DDEV: `ddev exec bin/cake ...`). The
 commands use the same configuration and storage as the web endpoints.
 
 | Command | Purpose |
 | --- | --- |
 | `oauth client add` | Register a client by hand |
 | `oauth client list` | List the clients |
+| `oauth client edit` | Change the name, redirect URIs, scopes or introspection of a client |
+| `oauth client secret` | Give a client a new secret |
 | `oauth client revoke` | Revoke a client and its tokens |
 | `oauth token revoke` | Revoke the tokens of a person or a client |
 | `oauth prune` | Delete expired data |
@@ -79,19 +81,86 @@ Client id   Name (declared)       Hosts                Type         Authenticati
 
 (The real output is drawn as a table with borders.)
 
+## oauth client edit
+
+```bash
+bin/cake oauth client edit CLIENT_ID [--name NAME] [--redirect-uri URI]... [--add-redirect-uri URI]...
+    [--remove-redirect-uri URI]... [--scope SCOPE]... [--any-scope] [--introspection | --no-introspection]
+```
+
+Changes a client registered by hand. What you do not pass keeps its stored value. The kind and the grants never
+change.
+
+| Option | Meaning |
+| --- | --- |
+| `--name` | The new display name, with the same rules as in `oauth client add` |
+| `--redirect-uri` | Replaces the redirect URIs with these. Repeat for more |
+| `--add-redirect-uri` | Adds a redirect URI when it is not there. Repeat for more |
+| `--remove-redirect-uri` | Removes a redirect URI. One that is not there is an error and nothing changes. Repeat for more |
+| `--scope` | Replaces the scopes the client may get. Repeat for more |
+| `--any-scope` | The client may get any scope the resources declare. Not with `--scope` |
+| `--introspection` / `--no-introspection` | Allow or stop allowing `/introspect`. Not both. Confidential clients only |
+
+The changes apply in this order: the name, the replacement of the URIs, the additions, the removals. On success it
+prints the client as it is now:
+
+```
+client_id: 0b6f0a3c...
+name: Reporting dashboard
+redirect_uris: https://dashboard.example.com/oauth/callback
+scopes: (any)
+introspection: no
+```
+
+For a client that exists, without any option it prints `Nothing changed: pass at least one option to edit the
+client.` and exits with code 0. An unknown id (with or without options), a client that cannot be edited
+(self-registered, metadata document or revoked), a combination of options that contradict each other or a value
+the core refuses (the message names the redirect URI) prints the error, exits with a non-zero code and changes
+nothing.
+
+A client without the authorization code grant, such as a service with client credentials only, has no use for
+redirect URIs. `--redirect-uri`, `--add-redirect-uri` and `--remove-redirect-uri` are refused for it, and the URIs
+it already has stay as they are. The [admin pages](admin.md) do the same: their edit form has no URI inputs for
+such a client, and a save keeps the stored ones.
+
+A scope the client has stored but that is no longer configured is handled differently here and on the admin pages.
+The edit form lists it and removes it on save. This command sends the stored scopes back to the core, which refuses
+them, so every edit of that client fails with `The scope "X" does not exist.`, even one that only passes `--name`,
+until you also pass `--scope` with the scopes to keep, or `--any-scope`.
+
+## oauth client secret
+
+```bash
+bin/cake oauth client secret CLIENT_ID
+```
+
+Gives a confidential client registered by hand a new secret. The old one stops working at once, and the tokens
+already issued stay valid. The new secret is printed once:
+
+```
+client_id: 0b6f0a3c...
+client_secret: (the new secret, shown once)
+Store it now: it is not shown again.
+```
+
+The last line is a warning and goes to standard error, as in `oauth client add`. A public client, a client that was
+not registered by hand, a revoked one and an unknown id print an error and exit with a non-zero code.
+
 ## oauth client revoke
 
 ```bash
 bin/cake oauth client revoke CLIENT_ID
 ```
 
-Marks the client revoked, forever, and revokes every token it holds:
+Marks the client revoked, forever, and revokes every token it holds. It goes through the core's client registrar,
+as the [admin pages](admin.md) do, and dispatches `OAuthServer.clientRevoked`:
 
 ```
 Revoked the client and 3 token(s).
 ```
 
-An unknown id prints `No client with that id.` and exits with a non-zero code.
+An unknown id prints `No client with that id.` and exits with a non-zero code. This is also the only way to revoke
+a client that comes from a metadata document: the admin pages only end its sessions.
 
 ## oauth token revoke
 
@@ -167,6 +236,7 @@ when any check fails, so it is suitable for a deployment pipeline.
 [PASS] Users integration: cakedc/users is not loaded
 [PASS] Login URL: /users/login
 [PASS] Routes: /oauth/token reaches the plugin
+[PASS] Admin pages: disabled
 [PASS] Middleware: RoutingMiddleware runs before the CSRF and authentication middleware
 [PASS] CSRF: the token, register, revoke and introspect endpoints are skipped
 [PASS] Authenticators: Token comes before Session, Form
@@ -186,6 +256,7 @@ when any check fails, so it is suitable for a deployment pipeline.
 | Users integration | Only with `CakeDC/Users`: `OAuthServer.users` is invalid, or the integration's resource is at the host root without paths in `OAuthServer.tokenPaths` (fail: the authenticator refuses every token); otherwise prints what the integration's Token authenticator validates and where. Warns when the one-time login authenticator (`Auth.Authenticators.OneTimeToken`) is not the plugin's guarded one, so it would read the `token` sent to the revoke and introspect endpoints ([cakedc-users](cakedc-users.md#one-time-login-links)) |
 | Login URL | Prints the resolved login URL; fails when it cannot be built. Warns when a local string URL matches no route or controller (another site's URL is not checked) |
 | Routes | `<prefix>/token` does not reach the plugin's controller: no route, or a route of your application connected before the plugin's takes it (fail) |
+| Admin pages | `OAuthServer.admin.enabled` is `true` without `OAuthServer.admin.canManage` (fail: nobody could use the pages). Prints `disabled`, or the path the pages are under |
 | Middleware | Your middleware queue, plus what your plugins add, has `CsrfProtectionMiddleware` (or the session one) or `AuthenticationMiddleware` before `RoutingMiddleware`: there is no matched route yet, so no request on a resource's routes is skipped by `csrfSkip()` and the Token authenticator refuses every token. Fails when a Token authenticator of this plugin is loaded (its tokens cannot work, or every POST with one gets 403), warns otherwise. Also warns when there is no `RoutingMiddleware` |
 | CSRF | The `CsrfProtectionMiddleware` or `SessionCsrfProtectionMiddleware` of your application does not skip the token endpoint (fail), or also skips a session route: it probes `<prefix>/authorize`, `<prefix>/connections`, `/` and your login (fail; a callback like `fn () => true`). Warns when there is no CSRF middleware in the queue (the consent and connections pages rely on it) or when it cannot inspect the middleware |
 | Authenticators | Builds your authentication service with probe requests at your bearer paths. Fails when a session, cookie (remember-me) or form authenticator comes before the Token authenticator: `OAuthServer::csrfSkip()` skips CSRF for a request with a bearer token of this server without looking it up, and only the Token authenticator first keeps a session cookie sent with a made up token from being used. Also fails when the service cannot be built, or when a Token authenticator would refuse every token: an undeclared `resource`, a resource at the host root without token paths, an invalid `OAuthServer.tokenPaths`, or the `paths` or `header` option that 1.0.0 removed. Warns when there is no Token authenticator (ignore that when your resources live in another application). With cakedc/users it reads `Auth.Authenticators` |

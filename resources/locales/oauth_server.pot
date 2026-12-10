@@ -116,3 +116,300 @@ msgstr ""
 
 msgid "The authorization service is not available right now. Try again later."
 msgstr ""
+
+msgid "You are not allowed to manage OAuth clients."
+msgstr ""
+
+msgid "OAuth clients"
+msgstr ""
+
+msgid "New client"
+msgstr ""
+
+msgid "Search by name or client ID"
+msgstr ""
+
+msgid "Origin"
+msgstr ""
+
+msgid "All"
+msgstr ""
+
+msgid "Manual"
+msgstr ""
+
+msgid "Self-registered"
+msgstr ""
+
+msgid "Metadata document"
+msgstr ""
+
+msgid "Status"
+msgstr ""
+
+msgid "Active"
+msgstr ""
+
+msgid "Revoked"
+msgstr ""
+
+msgid "Filter"
+msgstr ""
+
+msgid "No clients match."
+msgstr ""
+
+msgid "Client ID"
+msgstr ""
+
+msgid "Open"
+msgstr ""
+
+msgid "Previous"
+msgstr ""
+
+msgid "Next"
+msgstr ""
+
+msgid "Page {0} of {1}"
+msgstr ""
+
+msgid "New OAuth client"
+msgstr ""
+
+msgid "Create client"
+msgstr ""
+
+msgid "Choose the kind of application."
+msgstr ""
+
+msgid "Enter each redirect URI in a field of its own."
+msgstr ""
+
+msgid "Choose the scopes from the list."
+msgstr ""
+
+msgid "Choose at least one scope, or allow any scope."
+msgstr ""
+
+msgid "Web application with a server"
+msgstr ""
+
+msgid "Gets a secret, and signs people in with the authorization code and refresh token grants."
+msgstr ""
+
+msgid "Browser application"
+msgstr ""
+
+msgid "A single-page application: no secret, it uses PKCE."
+msgstr ""
+
+msgid "Mobile or desktop application"
+msgstr ""
+
+msgid "No secret, it uses PKCE. Its redirect URIs may use loopback http addresses and private-use schemes."
+msgstr ""
+
+msgid "Service without a user"
+msgstr ""
+
+msgid "Gets a secret and uses the client credentials grant only, without redirect URIs. It also needs the OAuthServer.userProvider.forClient setting, described in docs/users.md of the plugin."
+msgstr ""
+
+msgid "Kind of application"
+msgstr ""
+
+msgid "Scopes"
+msgstr ""
+
+msgid "Any scope"
+msgstr ""
+
+msgid "Only the scopes chosen here:"
+msgstr ""
+
+msgid "May call the introspection endpoint"
+msgstr ""
+
+msgid "Only for a web application with a server or a service without a user."
+msgstr ""
+
+msgid "Redirect URIs"
+msgstr ""
+
+msgid "Where people are sent back after they answer. Empty a field to remove its URI."
+msgstr ""
+
+msgid "A service without a user has none."
+msgstr ""
+
+msgid "Redirect URI {0}"
+msgstr ""
+
+msgid "Add another URI"
+msgstr ""
+
+msgid "Cancel"
+msgstr ""
+
+msgid "Client credentials"
+msgstr ""
+
+msgid "Issuer"
+msgstr ""
+
+msgid "Authorization endpoint"
+msgstr ""
+
+msgid "Token endpoint"
+msgstr ""
+
+msgid "Server metadata"
+msgstr ""
+
+msgid "These credentials were already shown, and a secret is shown only once."
+msgstr ""
+
+msgid "Back to the clients"
+msgstr ""
+
+msgid "The client {0} is ready. Give these details to whoever sets up the application."
+msgstr ""
+
+msgid "The client {0} has a new secret. Give it to whoever sets up the application."
+msgstr ""
+
+msgid "Copy the secret now: it will not be shown again."
+msgstr ""
+
+msgid "A public client has no secret: it proves itself with PKCE."
+msgstr ""
+
+msgid "Client secret"
+msgstr ""
+
+msgid "Open the client"
+msgstr ""
+
+msgid "Edit {0}"
+msgstr ""
+
+msgid "Save changes"
+msgstr ""
+
+msgid "The changes were saved."
+msgstr ""
+
+msgid "These scopes of the client are not configured any more:"
+msgstr ""
+
+msgid "Saving removes them."
+msgstr ""
+
+msgid "Edit"
+msgstr ""
+
+msgid "Regenerate the secret"
+msgstr ""
+
+msgid "End all sessions"
+msgstr ""
+
+msgid "Type"
+msgstr ""
+
+msgid "Application type"
+msgstr ""
+
+msgid "Grant types"
+msgstr ""
+
+msgid "Connected people"
+msgstr ""
+
+msgid "Created"
+msgstr ""
+
+msgid "Revoked at"
+msgstr ""
+
+msgid "Home page"
+msgstr ""
+
+msgid "Logo URL"
+msgstr ""
+
+msgid "Metadata fetched"
+msgstr ""
+
+msgid "Metadata expires"
+msgstr ""
+
+msgid "Metadata"
+msgstr ""
+
+msgid "Public"
+msgstr ""
+
+msgid "Confidential"
+msgstr ""
+
+msgid "Native"
+msgstr ""
+
+msgid "Web"
+msgstr ""
+
+msgid "None"
+msgstr ""
+
+msgid "Yes"
+msgstr ""
+
+msgid "No"
+msgstr ""
+
+msgid "This client is described by a metadata document, so it cannot be revoked here. To block the application, use the cimd.allowedHosts or cimd.enabled settings. To revoke it for good, run bin/cake oauth client revoke."
+msgstr ""
+
+msgid "This client was revoked or no longer exists, so its credentials are not shown."
+msgstr ""
+
+msgid "Regenerate the secret of {0}"
+msgstr ""
+
+msgid "A new secret replaces the current one. The current secret stops working at once: the application cannot get new tokens until it is set up with the new secret."
+msgstr ""
+
+msgid "Tokens already issued stay valid until they expire."
+msgstr ""
+
+msgid "The new secret is shown once, on the next page."
+msgstr ""
+
+msgid "Revoke {0}"
+msgstr ""
+
+msgid "Revoking is permanent: the client can never connect again, and this cannot be undone."
+msgstr ""
+
+msgid "Every token of the client ends now, so everyone connected through it loses access."
+msgstr ""
+
+msgid "Revoke the client"
+msgstr ""
+
+msgid "End all sessions of {0}"
+msgstr ""
+
+msgid "Every token of the application is revoked now, so everyone connected through it has to connect again."
+msgstr ""
+
+msgid "The application can still connect: this does not block it. To block it, use the cimd.allowedHosts or cimd.enabled settings. To revoke it for good, run bin/cake oauth client revoke."
+msgstr ""
+
+msgid "The client was revoked, and its tokens no longer work."
+msgstr ""
+
+msgid "Every session of the application was ended. It can still connect."
+msgstr ""
