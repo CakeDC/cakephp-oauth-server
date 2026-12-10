@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.0 (unreleased)
+## 1.2.0 (2026-12-10)
 
 The CakePHP 4 release of 2.1.0: client administration in the browser, and the matching commands. Nothing changes for
 an application that does not enable it: the new setting is off by default, no route is added and the existing commands
@@ -39,7 +39,7 @@ CakePHP 5 application stays on 1.0.1 until it requires `^2.0`.
 
 The entries below are the history of the 2.x line (CakePHP 5), kept for reference.
 
-## 2.1.0 (unreleased)
+## 2.1.0 (2026-12-10)
 
 Client administration in the browser, and the matching commands. Nothing changes for an application that does not
 enable it: the new setting is off by default, no route is added and the existing commands behave as before.
