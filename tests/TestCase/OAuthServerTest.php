@@ -556,4 +556,25 @@ class OAuthServerTest extends TestCase
         Configure::write('OAuthServer.connections', ['layout' => 'default']);
         $this->assertNotNull(PageCsp::forPage(true));
     }
+
+    /**
+     * @return void
+     */
+    public function testPageCspForALayout(): void
+    {
+        // The plugin's layout, or none: the core's policy is right as it is.
+        $this->assertNull(PageCsp::forLayout(null));
+        $this->assertNull(PageCsp::forLayout(false));
+
+        $csp = PageCsp::forLayout('default');
+        $this->assertSame(
+            "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; "
+            . "frame-ancestors 'none'; base-uri 'none'",
+            $csp,
+        );
+        $this->assertSame($csp, PageCsp::forLayout('Admin'), 'Any application layout gets the same policy.');
+
+        Configure::write('OAuthServer.consent.layout', 'default');
+        $this->assertSame(PageCsp::forLayout('default'), PageCsp::forPage());
+    }
 }

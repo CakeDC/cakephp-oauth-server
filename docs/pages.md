@@ -8,6 +8,10 @@ sends; the templates only draw it. What the pages contain and why is described i
 The plugin's templates are in `templates/OAuth/` and its own layout is `templates/layout/oauth.php`
 (`CakeDC/OAuthServer.oauth`): a small page with inline CSS and no scripts.
 
+The client admin pages have their own templates in `templates/OAuthClients/`, listed with their variables in
+[admin](admin.md#templates-and-their-variables). They are overridden the same way, from
+`templates/plugin/CakeDC/OAuthServer/OAuthClients/`.
+
 ## Overriding a template
 
 Copy the plugin's file into your application under `templates/plugin/CakeDC/OAuthServer/`, keeping the path:

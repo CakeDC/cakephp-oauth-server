@@ -13,6 +13,7 @@ use Authorization\AuthorizationService;
 use Authorization\AuthorizationServiceInterface;
 use Authorization\AuthorizationServiceProviderInterface;
 use Authorization\Middleware\AuthorizationMiddleware;
+use Authorization\Middleware\RequestAuthorizationMiddleware;
 use Authorization\Policy\MapResolver;
 use Cake\Core\Configure;
 use Cake\Error\Middleware\ErrorHandlerMiddleware;
@@ -20,16 +21,21 @@ use Cake\Http\BaseApplication;
 use Cake\Http\Middleware\BodyParserMiddleware;
 use Cake\Http\Middleware\CsrfProtectionMiddleware;
 use Cake\Http\MiddlewareQueue;
+use Cake\Http\ServerRequest;
 use Cake\Routing\Middleware\RoutingMiddleware;
 use Cake\Routing\RouteBuilder;
 use Cake\Routing\Router;
 use CakeDC\OAuthServer\OAuthServer;
 use CakeDC\OAuthServer\OAuthServerPlugin;
+use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use Psr\Http\Server\RequestHandlerInterface;
+use TestApp\Policy\RequestPolicy;
 
 /**
  * A host application with the usual middleware: CSRF, session authentication, the plugin's token
- * authenticator and an authorization middleware that requires a check on every action.
+ * authenticator and an authorization middleware that requires a check on every action. The client admin pages are
+ * checked by a request policy, as a host lets its administrators in.
  */
 class Application extends BaseApplication implements
     AuthenticationServiceProviderInterface,
@@ -49,19 +55,36 @@ class Application extends BaseApplication implements
      */
     public function middleware(MiddlewareQueue $middlewareQueue): MiddlewareQueue
     {
+        // Tests may play a host whose CSRF middleware skips every request ('skip') or that has none ('none').
+        $mode = Configure::read('TestApp.csrf');
         $csrf = new CsrfProtectionMiddleware();
-        $csrf->skipCheckCallback(fn(ServerRequestInterface $request): bool => OAuthServer::csrfSkip($request));
-
-        return $middlewareQueue
+        $csrf->skipCheckCallback(
+            fn(ServerRequestInterface $request): bool => $mode === 'skip' || OAuthServer::csrfSkip($request),
+        );
+        $middlewareQueue
             ->add(new ErrorHandlerMiddleware())
             ->add(new RoutingMiddleware($this))
-            ->add(new BodyParserMiddleware())
-            ->add($csrf)
+            ->add(new BodyParserMiddleware());
+        if ($mode !== 'none') {
+            $middlewareQueue->add($csrf);
+        }
+
+        return $middlewareQueue
             ->add(new AuthenticationMiddleware($this))
             ->add(new AuthorizationMiddleware($this, [
                 'requireAuthorizationCheck' => true,
                 'identityAttribute' => Configure::read('TestApp.identityAttribute', 'identity'),
-            ]));
+            ]))
+            ->add(function (ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface {
+                $params = $request->getAttribute('params');
+                if (is_array($params) && ($params['controller'] ?? null) === 'OAuthClients') {
+                    return (new RequestAuthorizationMiddleware([
+                        'identityAttribute' => Configure::read('TestApp.identityAttribute', 'identity'),
+                    ]))->process($request, $handler);
+                }
+
+                return $handler->handle($request);
+            });
     }
 
     /**
@@ -84,6 +107,12 @@ class Application extends BaseApplication implements
             $builder->connect('/apix/**', ['controller' => 'Pages', 'action' => 'me']);
             // An MCP endpoint: Streamable HTTP posts every message here.
             $builder->connect('/mcp', ['controller' => 'Pages', 'action' => 'mcp']);
+            // The client admin controller routed by hand, to check it answers 404 whenever the admin pages are off.
+            $builder->connect('/clients-by-hand', [
+                'plugin' => 'CakeDC/OAuthServer',
+                'controller' => 'OAuthClients',
+                'action' => 'index',
+            ]);
             // A session route that changes state.
             // Routes whose first segment is a free parameter: an encoded slash must not reach them as a path,
             // and a path that looks like a resource's (/mcp/account/delete) must not carry its token there.
@@ -125,6 +154,6 @@ class Application extends BaseApplication implements
      */
     public function getAuthorizationService(ServerRequestInterface $request): AuthorizationServiceInterface
     {
-        return new AuthorizationService(new MapResolver());
+        return new AuthorizationService(new MapResolver([ServerRequest::class => new RequestPolicy()]));
     }
 }

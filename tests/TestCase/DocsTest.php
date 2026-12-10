@@ -56,17 +56,28 @@ class DocsTest extends TestCase
                     'personalTokens', 'retentionDays', 'refreshReuseGrace', 'personalMax', 'allowPrivateSchemes',
                     'allowedHosts', 'initialAccessToken',
                 ]),
-                ['rateLimit.cimd', 'rateLimit.introspect', 'family_started_at'],
+                ['rateLimit.cimd', 'rateLimit.introspect', 'family_started_at', 'OAuthServer.admin', 'canManage'],
             ),
             'commands.md' => [
                 'oauth client add', 'oauth client list', 'oauth client revoke', 'oauth token revoke',
                 'oauth prune', 'oauth check', '--consents', '--subject', '--client', '--redirect-uri',
                 '--confidential', '--grant', '--scope', '--introspection', '--native',
+                'oauth client edit', 'oauth client secret', '--add-redirect-uri', '--remove-redirect-uri',
+                '--any-scope', '--no-introspection',
             ],
             'events.md' => [
                 'OAuthServer.tokenIssued', 'OAuthServer.tokenRevoked', 'OAuthServer.consentGranted',
                 'OAuthServer.clientRegistered', 'OAuthServer.refreshTokenReused',
-                'OAuthServer.authorizationDenied',
+                'OAuthServer.authorizationDenied', 'OAuthServer.clientUpdated',
+                'OAuthServer.clientSecretRegenerated', 'OAuthServer.clientRevoked', 'client_revoked',
+            ],
+            'admin.md' => [
+                'OAuthServer.admin', 'canManage', 'enabled', 'layout', 'OAuthClients', 'CakeDC/OAuthServer',
+                'oauth.admin.clients', 'oauth.admin.clients.add', 'oauth.admin.clients.credentials',
+                'oauth.admin.clients.view', 'oauth.admin.clients.edit', 'oauth.admin.clients.secret',
+                'oauth.admin.clients.revoke', 'oauth.admin.clients.sessions', 'cimd.allowedHosts',
+                'oauth client revoke', 'CsrfProtectionMiddleware', 'templates/OAuthClients',
+                'OAuthServer.clientRevoked', 'OAuthServer.tokenRevoked', 'no-store', 'X-Frame-Options',
             ],
             'installation.md' => [
                 'OAuthServer::csrfSkip', 'migrations migrate -p CakeDC/OAuthServer', 'CakeDC/OAuthServer.Token',
@@ -86,7 +97,7 @@ class DocsTest extends TestCase
             'pages.md' => [
                 'templates/plugin/CakeDC/OAuthServer', 'oauth_server.po',
                 'clientLabel()', 'declaredName()', 'QuotedName::html', '$notice', 'approvedBefore',
-                'webHosts()', 'hasNonWebRedirect()',
+                'webHosts()', 'hasNonWebRedirect()', 'admin.md',
             ],
             'testing.md' => [
                 'OAuthTestTrait', 'oauthTokenFor', 'withOAuthToken', 'actAsOAuth', 'OAuthServer::reset',
@@ -97,7 +108,7 @@ class DocsTest extends TestCase
                 'trustProxy', 'setTrustedProxies', '160.79.104.0/21', 'utf8mb4_bin', 'CHAR(36)',
             ],
             'troubleshooting.md' => ['oauth check', 'OAuthServer::csrfSkip', 'csrfCookieName'],
-            'index.md' => ['OAuthServer::server', 'OAuthServer::reset', 'QuotedName', 'oauth.connections'],
+            'index.md' => ['OAuthServer::server', 'OAuthServer::reset', 'QuotedName', 'oauth.connections', 'admin.md'],
         ];
     }
 

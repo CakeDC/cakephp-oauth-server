@@ -32,6 +32,7 @@ final class PluginConfig
         'login' => ['url', 'redirectParam', 'identityAttribute'],
         'consent' => ['layout'],
         'connections' => ['enabled', 'layout'],
+        'admin' => ['enabled', 'canManage', 'layout'],
         'users' => ['resource'],
         'tokenPaths' => [],
         'csrfCookieName' => [],
@@ -252,6 +253,7 @@ final class PluginConfig
         $this->usersResource();
         $this->csrfCookieName();
         $this->tablePrefix();
+        $this->admin();
         if (isset($this->settings['tokenPaths'])) {
             $this->resourcePaths();
         }
@@ -373,9 +375,9 @@ final class PluginConfig
             'displayField' => isset($section['displayField'])
                 ? (string)$section['displayField']
                 : ($users ? 'username' : null),
-            'canAuthorize' => self::callable($section, 'canAuthorize'),
-            'scopes' => self::callable($section, 'scopes'),
-            'forClient' => self::callable($section, 'forClient'),
+            'canAuthorize' => self::callable($section, 'userProvider', 'canAuthorize'),
+            'scopes' => self::callable($section, 'userProvider', 'scopes'),
+            'forClient' => self::callable($section, 'userProvider', 'forClient'),
         ];
     }
 
@@ -648,6 +650,43 @@ final class PluginConfig
     }
 
     /**
+     * The client admin pages: off unless `enabled`, and then `canManage` says who may use them.
+     *
+     * @return array{enabled: bool, canManage: callable|null, layout: string|false|null}
+     * @throws \InvalidArgumentException
+     */
+    public function admin(): array
+    {
+        $section = $this->section('admin');
+        $enabled = $section['enabled'] ?? false;
+        if (!is_bool($enabled)) {
+            throw new InvalidArgumentException('"OAuthServer.admin.enabled" must be true or false.');
+        }
+
+        return [
+            'enabled' => $enabled,
+            'canManage' => self::callable($section, 'admin', 'canManage'),
+            'layout' => self::layout($section['layout'] ?? null, 'admin'),
+        ];
+    }
+
+    /**
+     * Whether the client admin pages get their routes: `OAuthServer.admin.enabled` is true.
+     *
+     * Read on its own, like lenientRouting(), and never throws: with an invalid setting elsewhere in the
+     * configuration, the admin section included, the pages keep their routes and answer 503 (the reason goes to the
+     * `oauth` log) instead of 404. Only `true` connects them; any other value connects nothing.
+     *
+     * @return bool
+     */
+    public function adminEnabled(): bool
+    {
+        $section = $this->settings['admin'] ?? null;
+
+        return is_array($section) && ($section['enabled'] ?? null) === true;
+    }
+
+    /**
      * The Cake cache configuration for rate limiting; null disables it.
      *
      * @return string|null
@@ -722,15 +761,16 @@ final class PluginConfig
      * A callable setting, or null.
      *
      * @param array<string, mixed> $section Section.
+     * @param string $name Section name, for the error.
      * @param string $key Setting name.
      * @return callable|null
      * @throws \InvalidArgumentException
      */
-    private static function callable(array $section, string $key): ?callable
+    private static function callable(array $section, string $name, string $key): ?callable
     {
         $value = $section[$key] ?? null;
         if ($value !== null && !is_callable($value)) {
-            throw new InvalidArgumentException(sprintf('"OAuthServer.userProvider.%s" must be callable.', $key));
+            throw new InvalidArgumentException(sprintf('"OAuthServer.%s.%s" must be callable.', $name, $key));
         }
 
         return $value;
