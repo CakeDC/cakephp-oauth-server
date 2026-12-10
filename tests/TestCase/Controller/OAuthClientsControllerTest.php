@@ -2125,7 +2125,8 @@ class OAuthClientsControllerTest extends TestCase
         ]);
 
         $this->assertResponseCode(303);
-        $this->assertRedirectEquals('/oauth/admin/clients/' . $client->id);
+        // CakePHP 4 redirects to the full URL, and 4.5 compares the header exactly as given.
+        $this->assertRedirectEquals('http://localhost/oauth/admin/clients/' . $client->id);
         $this->assertAdminHeaders('the redirect');
         $stored = (new OrmStorage())->findClientById($client->id);
         $this->assertInstanceOf(Client::class, $stored);
