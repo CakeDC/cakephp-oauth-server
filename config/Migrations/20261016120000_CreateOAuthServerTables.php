@@ -1,13 +1,18 @@
 <?php
 declare(strict_types=1);
 
+use Cake\Core\Configure;
 use CakeDC\OAuthServer\Config\PluginConfig;
 
-// cakephp/migrations 4 (CakePHP 5.0 to 5.2) runs phinx-style AbstractMigration classes, 5 only
-// BaseMigration: extend whichever this installation has.
+// cakephp/migrations 4 (CakePHP 5.0 to 5.2) has BaseMigration since 4.5 and AbstractMigration, which needs phinx; 5 only
+// has BaseMigration. Extend BaseMigration whenever it can run: AbstractMigration fails there with phinx 0.16.11
+// or later. Only the phinx backend of migrations 4 still needs it.
 if (!class_exists('CakeDCOAuthServerMigration', false)) {
     class_alias(
-        class_exists('Migrations\\AbstractMigration') ? 'Migrations\\AbstractMigration' : 'Migrations\\BaseMigration',
+        class_exists('Migrations\\AbstractMigration')
+        && (!class_exists('Migrations\\BaseMigration') || Configure::read('Migrations.backend') === 'phinx')
+            ? 'Migrations\\AbstractMigration'
+            : 'Migrations\\BaseMigration',
         'CakeDCOAuthServerMigration',
     );
 }
