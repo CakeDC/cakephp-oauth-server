@@ -8,7 +8,7 @@ use Authentication\AuthenticationService;
 use Authentication\Authenticator\AuthenticatorInterface;
 use Authentication\Authenticator\HttpBasicAuthenticator;
 use Authentication\Authenticator\SessionAuthenticator;
-use Authentication\Identifier\IdentifierCollection;
+use Authentication\Identifier\TokenIdentifier;
 use Authentication\Identity;
 use Authorization\AuthorizationService;
 use Authorization\IdentityDecorator;
@@ -94,7 +94,7 @@ class SessionUserContextTest extends TestCase
 
     public function testAStatelessAuthenticatorIsNeverABrowserLogin(): void
     {
-        $request = $this->withProvider(new HttpBasicAuthenticator(new IdentifierCollection()));
+        $request = $this->withProvider(new HttpBasicAuthenticator(new TokenIdentifier()));
 
         $this->assertNull($this->context()->currentOwner($request));
         $this->assertSame(302, $this->context()->loginResponse($request, '/oauth/authorize')->getStatusCode());
@@ -102,7 +102,7 @@ class SessionUserContextTest extends TestCase
 
     public function testASessionAuthenticatorIsABrowserLogin(): void
     {
-        $owner = $this->context()->currentOwner($this->withProvider(new SessionAuthenticator(new IdentifierCollection())));
+        $owner = $this->context()->currentOwner($this->withProvider(new SessionAuthenticator(new TokenIdentifier())));
 
         $this->assertSame('1', $owner?->subject);
     }
@@ -129,7 +129,7 @@ class SessionUserContextTest extends TestCase
 
     public function testImpersonationIsNotABrowserLogin(): void
     {
-        $provider = new class (new IdentifierCollection()) extends SessionAuthenticator {
+        $provider = new class (new TokenIdentifier()) extends SessionAuthenticator {
             public function isImpersonating(ServerRequestInterface $request): bool
             {
                 return true;

@@ -6,7 +6,7 @@ namespace CakeDC\OAuthServer\Test\TestCase\Authenticator;
 use Authentication\Authenticator\AuthenticationRequiredException;
 use Authentication\Authenticator\Result;
 use Authentication\Authenticator\ResultInterface;
-use Authentication\Identifier\IdentifierCollection;
+use Authentication\Identifier\TokenIdentifier;
 use Cake\Core\Configure;
 use Cake\Log\Engine\ArrayLog;
 use Cake\Log\Log;
@@ -118,7 +118,7 @@ class TokenAuthenticatorTest extends TestCase
      */
     public function testTheRemovedHeaderOptionRefusesTheTokens(): void
     {
-        $authenticator = new TokenAuthenticator(new IdentifierCollection(), [
+        $authenticator = new TokenAuthenticator(new TokenIdentifier(), [
             'resource' => 'http://localhost/api',
             'header' => 'X-Api-Token',
         ]);
@@ -193,7 +193,7 @@ class TokenAuthenticatorTest extends TestCase
     public function testAnUndeclaredResourceRefusesTheTokensOfThisServer(): void
     {
         // Building the authenticator reads no configuration: a mistake must not break every page.
-        $authenticator = new TokenAuthenticator(new IdentifierCollection(), ['resource' => 'http://localhost/nope']);
+        $authenticator = new TokenAuthenticator(new TokenIdentifier(), ['resource' => 'http://localhost/nope']);
         $request = Routed::request('/nope/x', '/nope/**');
 
         $this->assertSame(Result::FAILURE_CREDENTIALS_MISSING, $authenticator->authenticate($request)->getStatus());
@@ -229,7 +229,7 @@ class TokenAuthenticatorTest extends TestCase
         OAuthServer::reset();
         Log::setConfig('oauth_capture', ['className' => ArrayLog::class, 'scopes' => ['oauth']]);
         try {
-            $authenticator = new TokenAuthenticator(new IdentifierCollection(), ['resource' => 'http://localhost/api']);
+            $authenticator = new TokenAuthenticator(new TokenIdentifier(), ['resource' => 'http://localhost/api']);
             $at = fn(?string $header): ResultInterface => $authenticator->authenticate(
                 $header === null
                     ? Routed::request('/api/me', '/api/me')
@@ -265,7 +265,7 @@ class TokenAuthenticatorTest extends TestCase
 
     public function testChallengeValuesAreEscaped(): void
     {
-        $authenticator = new TokenAuthenticator(new IdentifierCollection(), [
+        $authenticator = new TokenAuthenticator(new TokenIdentifier(), [
             'resource' => 'http://localhost/api',
             'resourceMetadataUrl' => "https://x.example/a\"b\\c\x01d",
         ]);
@@ -300,7 +300,7 @@ class TokenAuthenticatorTest extends TestCase
         $settings = Configure::read('OAuthServer');
         $this->oauthReplaceServices(clock: $clock);
         try {
-            $authenticator = new TokenAuthenticator(new IdentifierCollection(), ['resource' => 'http://localhost/api']);
+            $authenticator = new TokenAuthenticator(new TokenIdentifier(), ['resource' => 'http://localhost/api']);
             $authenticate = fn(string $value) => $authenticator->authenticate(
                 Routed::request('/api/me', '/api/me')->withHeader('Authorization', 'Bearer ' . $value),
             );

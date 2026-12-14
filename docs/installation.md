@@ -6,18 +6,18 @@
 composer require cakedc/cakephp-oauth-server:^2.0
 ```
 
-This installs the plugin and the core library `cakedc/oauth-server` (`^1.1`), both from Packagist. The 2.x line is
+This installs the plugin and the core library `cakedc/oauth-server` (`^1.3`), both from Packagist. The 2.x line is
 for CakePHP 5; a CakePHP 4 application takes 1.x (`^1.1`), see the table in the
 [README](../README.md#versions).
 
-The plugin needs PHP 8.2+, CakePHP 5.1.10 or later, `cakephp/authentication` 3.3.6 or later and
-`cakephp/migrations` 4 or 5.
+The plugin needs PHP 8.2+, CakePHP 5.1.10 or later, `cakephp/authentication` 3.3.7 or later (4.2.1 or
+later in 4.x) and `cakephp/migrations` 4 or 5.
 
 Those floors are the oldest releases without published security advisories. Earlier CakePHP 5 releases and
-`cakephp/authentication` before 3.3.6 have advisories, and Composer refuses to install them by default; one of
-them is an open redirect through the `redirect` parameter of the login (PKSA-bz6x-t8z8-r26p), which is exactly
-how the consent page sends an anonymous person to sign in and back. So the plugin does not declare support for
-them.
+`cakephp/authentication` before 3.3.7, or 4.x before 4.2.1, have advisories, and Composer refuses to install them by
+default; one of them is an open redirect through the `redirect` parameter of the login (PKSA-bz6x-t8z8-r26p), which is
+exactly how the consent page sends an anonymous person to sign in and back. So the plugin does not declare support
+for them.
 
 ## Load the plugin
 
@@ -305,18 +305,20 @@ class Application extends BaseApplication implements AuthenticationServiceProvid
         // The token first: a session cookie must not hide a revoked or foreign bearer token.
         $service->loadAuthenticator('CakeDC/OAuthServer.Token', ['resource' => 'https://example.com/api']);
         $service->loadAuthenticator('Authentication.Session');
+        $fields = ['username' => 'email', 'password' => 'password'];
         $service->loadAuthenticator('Authentication.Form', [
-            'fields' => ['username' => 'email', 'password' => 'password'],
+            'fields' => $fields,
             'loginUrl' => $login,
-        ]);
-        $service->loadIdentifier('Authentication.Password', [
-            'fields' => ['username' => 'email', 'password' => 'password'],
+            'identifier' => ['className' => 'Authentication.Password', 'fields' => $fields],
         ]);
 
         return $service;
     }
 }
 ```
+
+That is the form of `cakephp/authentication` 4. On 3.3 the `identifier` of the `Form` authenticator is written
+`['Authentication.Password' => ['fields' => $fields]]`, and the rest is the same.
 
 Rules to know:
 

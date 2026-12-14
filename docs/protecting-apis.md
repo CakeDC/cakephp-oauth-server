@@ -23,17 +23,19 @@ public function getAuthenticationService(ServerRequestInterface $request): Authe
         'resourceMetadataUrl' => 'https://example.com/.well-known/oauth-protected-resource',
     ]);
     $service->loadAuthenticator('Authentication.Session');
+    $fields = ['username' => 'email', 'password' => 'password'];
     $service->loadAuthenticator('Authentication.Form', [
-        'fields' => ['username' => 'email', 'password' => 'password'],
+        'fields' => $fields,
         'loginUrl' => $login,
-    ]);
-    $service->loadIdentifier('Authentication.Password', [
-        'fields' => ['username' => 'email', 'password' => 'password'],
+        'identifier' => ['className' => 'Authentication.Password', 'fields' => $fields],
     ]);
 
     return $service;
 }
 ```
+
+That is the form of `cakephp/authentication` 4. On 3.3 the `identifier` of the `Form` authenticator is written
+`['Authentication.Password' => ['fields' => $fields]]`, and the rest is the same.
 
 Options of `CakeDC\OAuthServer\Authenticator\TokenAuthenticator`:
 
