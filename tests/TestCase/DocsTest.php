@@ -221,8 +221,8 @@ class DocsTest extends TestCase
      */
     public function testTheExampleLoginUrlsDoNotDependOnTheRequest(): void
     {
-        preg_match_all('/Router::url\(\[[^\]]*\]\)/', self::docs(), $matches);
-        $logins = array_filter($matches[0], fn(string $url): bool => str_contains($url, "'action' => 'login'"));
+        preg_match_all('/\$login = (\[[^\]]*\]);/', self::docs(), $matches);
+        $logins = $matches[1];
 
         $this->assertNotSame([], $logins);
         foreach ($logins as $url) {

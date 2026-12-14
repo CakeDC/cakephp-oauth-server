@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace CakeDC\OAuthServer\Test\TestCase;
 
-use Authentication\Identifier\IdentifierCollection;
+use Authentication\Identifier\TokenIdentifier;
 use Cake\Core\Configure;
 use Cake\Http\ServerRequest;
 use Cake\TestSuite\TestCase;
@@ -121,7 +121,7 @@ class SecretsInTracesTest extends TestCase
             throw new RuntimeException('SQLSTATE[HY000]: General error: 2006 MySQL server has gone away');
         });
         $request = (new ServerRequest(['url' => '/api/me']))->withHeader('Authorization', 'Bearer ' . $token);
-        $authenticator = new TokenAuthenticator(new IdentifierCollection(), ['resource' => 'http://localhost/api']);
+        $authenticator = new TokenAuthenticator(new TokenIdentifier(), ['resource' => 'http://localhost/api']);
 
         try {
             $authenticator->authenticate($request);

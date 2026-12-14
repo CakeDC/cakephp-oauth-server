@@ -6,18 +6,18 @@
 composer require cakedc/cakephp-oauth-server:^2.0
 ```
 
-This installs the plugin and the core library `cakedc/oauth-server` (`^1.1`), both from Packagist. The 2.x line is
+This installs the plugin and the core library `cakedc/oauth-server` (`^1.3`), both from Packagist. The 2.x line is
 for CakePHP 5; a CakePHP 4 application takes 1.x (`^1.1`), see the table in the
 [README](../README.md#versions).
 
-The plugin needs PHP 8.2+, CakePHP 5.1.10 or later, `cakephp/authentication` 3.3.6 or later and
-`cakephp/migrations` 4 or 5.
+The plugin needs PHP 8.2+, CakePHP 5.1.10 or later, `cakephp/authentication` 3.3.7 or later (4.2.1 or
+later in 4.x) and `cakephp/migrations` 4 or 5.
 
 Those floors are the oldest releases without published security advisories. Earlier CakePHP 5 releases and
-`cakephp/authentication` before 3.3.6 have advisories, and Composer refuses to install them by default; one of
-them is an open redirect through the `redirect` parameter of the login (PKSA-bz6x-t8z8-r26p), which is exactly
-how the consent page sends an anonymous person to sign in and back. So the plugin does not declare support for
-them.
+`cakephp/authentication` before 3.3.7, or 4.x before 4.2.1, have advisories, and Composer refuses to install them by
+default; one of them is an open redirect through the `redirect` parameter of the login (PKSA-bz6x-t8z8-r26p), which is
+exactly how the consent page sends an anonymous person to sign in and back. So the plugin does not declare support
+for them.
 
 ## Load the plugin
 
@@ -299,8 +299,11 @@ class Application extends BaseApplication implements AuthenticationServiceProvid
     public function getAuthenticationService(ServerRequestInterface $request): AuthenticationServiceInterface
     {
         // With `prefix` and `plugin`: without them Router::url() uses those of the current request.
-        $login = Router::url(['prefix' => false, 'plugin' => null, 'controller' => 'Users', 'action' => 'login']);
-        $service = new AuthenticationService(['unauthenticatedRedirect' => $login, 'queryParam' => 'redirect']);
+        $login = ['prefix' => false, 'plugin' => null, 'controller' => 'Users', 'action' => 'login'];
+        $service = new AuthenticationService([
+            'unauthenticatedRedirect' => Router::url($login),
+            'queryParam' => 'redirect',
+        ]);
 
         // The token first: a session cookie must not hide a revoked or foreign bearer token.
         $service->loadAuthenticator('CakeDC/OAuthServer.Token', ['resource' => 'https://example.com/api']);
@@ -309,14 +312,15 @@ class Application extends BaseApplication implements AuthenticationServiceProvid
             'fields' => ['username' => 'email', 'password' => 'password'],
             'loginUrl' => $login,
         ]);
-        $service->loadIdentifier('Authentication.Password', [
-            'fields' => ['username' => 'email', 'password' => 'password'],
-        ]);
 
         return $service;
     }
 }
 ```
+
+With `cakephp/authentication` 3.3, write `'loginUrl' => Router::url($login)`: it compares a string and does not
+understand the array. Version 4 wants the array: a string of `Router::url()` already has the base path, which 4 adds
+again, so in an application in a subdirectory the login would never match.
 
 Rules to know:
 

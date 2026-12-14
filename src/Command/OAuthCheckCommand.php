@@ -8,7 +8,7 @@ use Authentication\AuthenticationServiceProviderInterface;
 use Authentication\Authenticator\CookieAuthenticator;
 use Authentication\Authenticator\FormAuthenticator;
 use Authentication\Authenticator\SessionAuthenticator;
-use Authentication\Identifier\IdentifierCollection;
+use Authentication\Identifier\TokenIdentifier;
 use Authentication\Middleware\AuthenticationMiddleware;
 use Cake\Cache\Cache;
 use Cake\Cache\Engine\ArrayEngine;
@@ -921,7 +921,8 @@ class OAuthCheckCommand extends Command
                 $classes[] = $class;
                 if (is_array($settings) && is_a($class, TokenAuthenticator::class, true)) {
                     unset($settings['className']);
-                    $tokens[] = new $class(new IdentifierCollection(), $settings);
+                    // The authenticator uses no identifier, but cakephp/authentication 3 requires one.
+                    $tokens[] = new $class(new TokenIdentifier(), $settings);
                 }
             }
 

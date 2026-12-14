@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace CakeDC\OAuthServer\Test\TestCase\Authenticator;
 
 use Authentication\Authenticator\AuthenticationRequiredException;
-use Authentication\Identifier\IdentifierCollection;
+use Authentication\Identifier\TokenIdentifier;
 use Cake\Console\TestSuite\ConsoleIntegrationTestTrait;
 use Cake\Core\Configure;
 use Cake\TestSuite\IntegrationTestTrait;
@@ -200,7 +200,7 @@ class TokenPathsTest extends TestCase
 
     public function testTheRouteThatMatchedMustBeBelowThePathsToo(): void
     {
-        $authenticator = new TokenAuthenticator(new IdentifierCollection(), ['resource' => 'http://localhost/mcp']);
+        $authenticator = new TokenAuthenticator(new TokenIdentifier(), ['resource' => 'http://localhost/mcp']);
         $token = $this->oauthTokenFor(1, ['content:read'], 'http://localhost/mcp');
         $at = fn(string $url, ?string $template): bool => $authenticator->authenticate(
             Routed::request($url, $template)->withHeader('Authorization', 'Bearer ' . $token),
@@ -286,7 +286,7 @@ class TokenPathsTest extends TestCase
     {
         Configure::write('OAuthServer.tokenPaths', ['http://localhost/api' => ['/account', '/api/v2/']]);
         OAuthServer::reset();
-        $authenticator = new TokenAuthenticator(new IdentifierCollection(), ['resource' => 'http://localhost/api']);
+        $authenticator = new TokenAuthenticator(new TokenIdentifier(), ['resource' => 'http://localhost/api']);
         $token = $this->oauthTokenFor(1, ['api'], 'http://localhost/api');
         // Each path is matched by a static route of its own.
         $at = fn(string $url): bool => $authenticator->authenticate(
@@ -305,7 +305,7 @@ class TokenPathsTest extends TestCase
      */
     public function testThePathsOptionWasRemoved(): void
     {
-        $authenticator = new TokenAuthenticator(new IdentifierCollection(), [
+        $authenticator = new TokenAuthenticator(new TokenIdentifier(), [
             'resource' => 'http://localhost/api',
             'paths' => ['/api'],
         ]);
@@ -321,7 +321,7 @@ class TokenPathsTest extends TestCase
 
     public function testThePathIncludesTheBaseDirectory(): void
     {
-        $authenticator = new TokenAuthenticator(new IdentifierCollection(), ['resource' => 'http://localhost/api']);
+        $authenticator = new TokenAuthenticator(new TokenIdentifier(), ['resource' => 'http://localhost/api']);
         $token = $this->oauthTokenFor(1, ['api'], 'http://localhost/api');
         $request = Routed::request('/api/me', '/api/me')->withHeader('Authorization', 'Bearer ' . $token);
 
@@ -332,7 +332,7 @@ class TokenPathsTest extends TestCase
 
     public function testPathTricksAreOutside(): void
     {
-        $authenticator = new TokenAuthenticator(new IdentifierCollection(), ['resource' => 'http://localhost/api']);
+        $authenticator = new TokenAuthenticator(new TokenIdentifier(), ['resource' => 'http://localhost/api']);
         $token = $this->oauthTokenFor(1, ['api'], 'http://localhost/api');
         // The router would pick the API's catch-all route: only the path decides here.
         $at = fn(string $url): bool => $authenticator->authenticate(
@@ -358,7 +358,7 @@ class TokenPathsTest extends TestCase
             ->withHeader('Authorization', 'Bearer ' . $token);
 
         // Built without complaint, it refuses this server's tokens everywhere and oauth check names the setting.
-        $authenticator = new TokenAuthenticator(new IdentifierCollection(), []);
+        $authenticator = new TokenAuthenticator(new TokenIdentifier(), []);
         $this->assertFalse($authenticator->authenticate($request)->isValid());
         try {
             $authenticator->resolve();
@@ -370,7 +370,7 @@ class TokenPathsTest extends TestCase
 
         Configure::write('OAuthServer.tokenPaths', ['/']);
         OAuthServer::reset();
-        $authenticator = new TokenAuthenticator(new IdentifierCollection(), []);
+        $authenticator = new TokenAuthenticator(new TokenIdentifier(), []);
         $this->assertTrue($authenticator->authenticate($request)->isValid());
     }
 
@@ -380,7 +380,7 @@ class TokenPathsTest extends TestCase
         $settings = Configure::read('OAuthServer');
         foreach ([[], ['api'], [''], [1], ['/a/../b'], 'api', ['http://localhost/api' => []]] as $paths) {
             Configure::write('OAuthServer.tokenPaths', $paths);
-            $authenticator = new TokenAuthenticator(new IdentifierCollection(), ['resource' => 'http://localhost/api']);
+            $authenticator = new TokenAuthenticator(new TokenIdentifier(), ['resource' => 'http://localhost/api']);
             $request = Routed::request('/api/me', '/api/me')->withHeader('Authorization', 'Bearer ' . $token);
             $this->assertFalse($authenticator->authenticate($request)->isValid(), json_encode($paths));
             try {
@@ -399,7 +399,7 @@ class TokenPathsTest extends TestCase
      */
     public function testOneAuthenticatorCanProtectSeveralResources(): void
     {
-        $authenticator = new TokenAuthenticator(new IdentifierCollection(), [
+        $authenticator = new TokenAuthenticator(new TokenIdentifier(), [
             'resource' => ['http://localhost/api', 'http://localhost/mcp'],
         ]);
         $api = $this->oauthTokenFor(1, ['api'], 'http://localhost/api');
@@ -423,7 +423,7 @@ class TokenPathsTest extends TestCase
     {
         Configure::write('OAuthServer.tokenPaths', ['/']);
         OAuthServer::reset();
-        $authenticator = new TokenAuthenticator(new IdentifierCollection(), [
+        $authenticator = new TokenAuthenticator(new TokenIdentifier(), [
             'resource' => ['http://localhost/api', 'http://localhost/mcp'],
         ]);
         // Person 3 is deactivated: the core refuses the token after checking its resource.
