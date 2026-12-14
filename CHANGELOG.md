@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.1.1 (2026-12-14)
+
+- Works with `cakephp/authentication` 4, and so with `cakedc/auth` 13 and `cakedc/users` 17. Nothing changes on
+  `cakephp/authentication` 3.3, `cakedc/auth` 10 to 12 and `cakedc/users` 16.
+- Requires `cakephp/authentication` 3.3.7 or later, or 4.2.1 or later: the releases before them have a published
+  security advisory (PKSA-x4n6-z47k-j9hr, an authentication bypass in `CookieAuthenticator`), and Composer refuses to
+  install them by default.
+- Docs: the login examples give the `Form` authenticator its `identifier` instead of calling `loadIdentifier()`, which
+  3.3 deprecates and 4 no longer has.
+
 ## 2.1.0 (2026-12-10)
 
 Client administration in the browser, and the matching commands. Nothing changes for an application that does not
