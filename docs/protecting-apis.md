@@ -15,27 +15,29 @@ explains the token model (scopes are computed when the token is used, personal t
 public function getAuthenticationService(ServerRequestInterface $request): AuthenticationServiceInterface
 {
     // With `prefix` and `plugin`: without them Router::url() uses those of the current request.
-    $login = Router::url(['prefix' => false, 'plugin' => null, 'controller' => 'Users', 'action' => 'login']);
-    $service = new AuthenticationService(['unauthenticatedRedirect' => $login, 'queryParam' => 'redirect']);
+    $login = ['prefix' => false, 'plugin' => null, 'controller' => 'Users', 'action' => 'login'];
+    $service = new AuthenticationService([
+        'unauthenticatedRedirect' => Router::url($login),
+        'queryParam' => 'redirect',
+    ]);
 
     $service->loadAuthenticator('CakeDC/OAuthServer.Token', [
         'resource' => 'https://example.com/api',
         'resourceMetadataUrl' => 'https://example.com/.well-known/oauth-protected-resource',
     ]);
     $service->loadAuthenticator('Authentication.Session');
-    $fields = ['username' => 'email', 'password' => 'password'];
     $service->loadAuthenticator('Authentication.Form', [
-        'fields' => $fields,
+        'fields' => ['username' => 'email', 'password' => 'password'],
         'loginUrl' => $login,
-        'identifier' => ['className' => 'Authentication.Password', 'fields' => $fields],
     ]);
 
     return $service;
 }
 ```
 
-That is the form of `cakephp/authentication` 4. On 3.3 the `identifier` of the `Form` authenticator is written
-`['Authentication.Password' => ['fields' => $fields]]`, and the rest is the same.
+With `cakephp/authentication` 3.3, write `'loginUrl' => Router::url($login)`: it compares a string and does not
+understand the array. Version 4 wants the array: a string of `Router::url()` already has the base path, which 4 adds
+again, so in an application in a subdirectory the login would never match.
 
 Options of `CakeDC\OAuthServer\Authenticator\TokenAuthenticator`:
 

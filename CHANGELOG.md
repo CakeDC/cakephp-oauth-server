@@ -7,8 +7,8 @@
 - Requires `cakephp/authentication` 3.3.7 or later, or 4.2.1 or later: the releases before them have a published
   security advisory (PKSA-x4n6-z47k-j9hr, an authentication bypass in `CookieAuthenticator`), and Composer refuses to
   install them by default.
-- Docs: the login examples give the `Form` authenticator its `identifier` instead of calling `loadIdentifier()`, which
-  3.3 deprecates and 4 no longer has.
+- Docs: the login examples no longer call `loadIdentifier()`, which 3.3 deprecates and 4 does not have, and say how
+  `loginUrl` is written on each version.
 
 ## 2.1.0 (2026-12-10)
 
