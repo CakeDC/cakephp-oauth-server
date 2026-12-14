@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.1.2 (2026-12-14)
+
+- Fix: `bin/cake migrations migrate -p CakeDC/OAuthServer` stopped with a fatal error (`Class
+  Migrations\Db\Adapter\PhinxAdapter contains 2 abstract methods`) with `cakephp/migrations` 4.4 to 4.9.6 and
+  `robmorgan/phinx` 0.16.11 or later, which is what Composer installs on CakePHP 5.1. The migrations now extend
+  `BaseMigration` whenever `cakephp/migrations` has it, and `AbstractMigration` only before 4.5 or with
+  `Migrations.backend` set to `phinx`. With `cakephp/migrations` 4.4 and that phinx, update `cakephp/migrations`. The
+  tables are the same, and a database already migrated needs nothing. If you copied the migrations into your
+  application and they fail this way, copy them again.
+
 ## 2.1.1 (2026-12-14)
 
 - Works with `cakephp/authentication` 4, and so with `cakedc/auth` 13 and `cakedc/users` 17. Nothing changes on

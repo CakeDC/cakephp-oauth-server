@@ -34,6 +34,11 @@ jobs:
           - php-version: '8.4'
             db: 'sqlite'
             dependencies: 'authentication-3'
+          # The oldest supported CakePHP with everything else up to date: the last cakephp/migrations 4 it takes, with
+          # a newer phinx. "highest" has no phinx, and "lowest" an old one.
+          - php-version: '8.2'
+            db: 'sqlite'
+            dependencies: 'cakephp-5.1'
           # The whole suite with other table names.
           - php-version: '8.4'
             db: 'sqlite'
@@ -97,6 +102,8 @@ jobs:
             composer update --prefer-lowest --prefer-stable --no-interaction
           elif [ "${{ matrix.dependencies }}" = "authentication-3" ]; then
             composer require "cakephp/authentication:^3.3.7" --no-interaction
+          elif [ "${{ matrix.dependencies }}" = "cakephp-5.1" ]; then
+            composer update --with "cakephp/cakephp:5.1.*" --no-interaction
           else
             composer install --no-interaction
           fi
