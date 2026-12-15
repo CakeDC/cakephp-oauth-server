@@ -782,6 +782,16 @@ class OAuthCheckCommand extends Command
      */
     private function authenticators(): array
     {
+        $unbuildable = $this->authenticatorsWithoutClassName();
+        if ($unbuildable !== []) {
+            return [
+                'fail',
+                'no className in Auth.Authenticators.' . implode(', ', $unbuildable) . ': cakedc/users cannot build '
+                . 'these authenticators and every request fails. A dotted \'Auth.Authenticators\' key in a file of '
+                . 'Users.config replaces the whole list; to change one option, Configure::write() it in '
+                . 'Application::pluginBootstrap(), after the plugins have bootstrapped',
+            ];
+        }
         $chains = $this->authenticatorChains();
         if (is_string($chains)) {
             return ['warn', $chains];
@@ -845,6 +855,32 @@ class OAuthCheckCommand extends Command
                 ? 'the Token authenticator is loaded'
                 : 'Token comes before ' . implode(', ', array_unique($kinds)),
         ];
+    }
+
+    /**
+     * The entries of `Auth.Authenticators` that cakedc/users cannot build: arrays without a className, which its
+     * service loader refuses on every request. Only when cakedc/users builds the service from that configuration.
+     *
+     * @return list<string>
+     */
+    private function authenticatorsWithoutClassName(): array
+    {
+        $configured = Configure::read('Auth.Authenticators');
+        if (!Plugin::isLoaded('CakeDC/Users') || !is_array($configured)) {
+            return [];
+        }
+        $app = $this->application();
+        if (!is_string($app) && $app instanceof AuthenticationServiceProviderInterface) {
+            return [];
+        }
+        $names = [];
+        foreach ($configured as $name => $settings) {
+            if (is_array($settings) && !is_string($settings['className'] ?? null)) {
+                $names[] = (string)$name;
+            }
+        }
+
+        return $names;
     }
 
     /**
