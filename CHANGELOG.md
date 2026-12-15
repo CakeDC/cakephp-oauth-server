@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.1.3 (unreleased)
+## 2.1.3 (2026-12-15)
 
 - Fix: `bin/cake oauth check` passed its `Authenticators` line on a `cakedc/users` application whose
   `Auth.Authenticators` had entries without a `className`, which cakedc/users cannot build, so every request failed
