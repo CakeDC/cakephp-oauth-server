@@ -565,6 +565,24 @@ class UsersIntegrationTest extends TestCase
         $this->assertOutputContains('[FAIL] Authenticators: the Session authenticator comes before the Token');
     }
 
+    public function testCheckFailsWhenAnAuthenticatorHasNoClassName(): void
+    {
+        $authenticators = (array)Configure::read('Auth.Authenticators');
+        $files = Configure::read('Users.config');
+        // A dotted 'Auth.Authenticators' key in a file of Users.config replaces the list, and cakedc/users then
+        // adds its loginUrl to Form and Cookie, which it cannot build without a className: every request fails.
+        Configure::write('Users.config', ['users_dotted_authenticators']);
+        try {
+            $this->exec('oauth check');
+        } finally {
+            Configure::write('Users.config', $files);
+            Configure::write('Auth.Authenticators', $authenticators);
+        }
+
+        $this->assertExitError();
+        $this->assertOutputContains('[FAIL] Authenticators: no className in Auth.Authenticators.Form, Cookie');
+    }
+
     public function testARootResourceWithoutExplicitPathsRefusesTokensAndIsReported(): void
     {
         $authenticators = Configure::read('Auth.Authenticators');

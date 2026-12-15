@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.1 (2026-12-15)
+
+- Fix: `bin/cake oauth check` passed its `Authenticators` line on a `cakedc/users` application whose
+  `Auth.Authenticators` had entries without a `className`, which cakedc/users cannot build, so every request failed
+  with 500. A dotted `'Auth.Authenticators'` key in a file of `Users.config` does that: it replaces the list, and
+  cakedc/users then adds its `loginUrl` to Form, Cookie and SocialPendingEmail. The line now fails and names them.
+
 ## 1.2.0 (2026-12-10)
 
 The CakePHP 4 release of 2.1.0: client administration in the browser, and the matching commands. Nothing changes for
