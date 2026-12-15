@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.3 (unreleased)
+
+- Fix: `bin/cake oauth check` passed its `Authenticators` line on a `cakedc/users` application whose
+  `Auth.Authenticators` had entries without a `className`, which cakedc/users cannot build, so every request failed
+  with 500. A dotted `'Auth.Authenticators'` key in a file of `Users.config` does that: it replaces the list, and
+  cakedc/users then adds its `loginUrl` to Form, Cookie and SocialPendingEmail. The line now fails and names them.
+
 ## 2.1.2 (2026-12-14)
 
 - Fix: `bin/cake migrations migrate -p CakeDC/OAuthServer` stopped with a fatal error (`Class
